@@ -1,3 +1,4 @@
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
 }
@@ -24,7 +25,7 @@ kotlin {
     js {
         outputModuleName.set("cosmo-shared")
         browser()
-        binaries.library()
+        binaries.executable()
         generateTypeScriptDefinitions()
         useEsModules()
     }
@@ -40,8 +41,8 @@ kotlin {
 }
 
 plugins.withType<org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsPlugin> {
-    the<org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec>().download.set(false)
+    the<org.jetbrains.kotlin.gradle.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec>().download.set(false)
 }
 rootProject.plugins.withType<org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsPlugin> {
-    rootProject.the<org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec>().download.set(false)
+    rootProject.the<org.jetbrains.kotlin.gradle.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec>().download.set(false)
 }
