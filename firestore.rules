@@ -1,0 +1,141 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list &&
+             listVal.size() <= maxItems &&
+             (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 64));
+    }
+
+    function isValidCommanderProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.commanderName is string && data.commanderName.size() >= 1 && data.commanderName.size() <= 40 &&
+             data.gameMode in ['SURVIVAL', 'CREATIVE'] &&
+             data.activePlanetId is string && data.activePlanetId.size() >= 1 && data.activePlanetId.size() <= 32 &&
+             data.equippedSuitId is string && data.equippedSuitId.size() >= 1 && data.equippedSuitId.size() <= 40 &&
+             data.equippedToolId is string && data.equippedToolId.size() >= 1 && data.equippedToolId.size() <= 40 &&
+             data.xp is int && data.xp >= 0 &&
+             data.level is int && data.level >= 1 && data.level <= 999 &&
+             data.health is int && data.health >= 0 && data.health <= 500 &&
+             data.maxHealth is int && data.maxHealth >= 20 && data.maxHealth <= 500 &&
+             isValidStringList(data.unlockedPlanets, 12) &&
+             isValidStringList(data.defeatedBosses, 12) &&
+             isValidStringList(data.completedMissions, 60) &&
+             isValidStringList(data.unlockedAchievements, 60) &&
+             isValidStringList(data.hotbar, 9) &&
+             data.inventory is map && data.inventory.size() <= 100 &&
+             data.chestStorage is map && data.chestStorage.size() <= 100 &&
+             data.musicEnabled is bool &&
+             data.sfxEnabled is bool &&
+             data.thirdPersonCamera is bool;
+    }
+
+    function isValidPlanetDelta(data, expectedPlanetId) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.planetId is string && data.planetId.size() >= 1 && data.planetId.size() <= 32 &&
+             data.planetId == expectedPlanetId &&
+             data.seed is int &&
+             data.deltas is map && data.deltas.size() <= 4000;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll([
+                         'userId', 'commanderName', 'gameMode', 'activePlanetId',
+                         'equippedSuitId', 'equippedToolId', 'xp', 'level',
+                         'health', 'maxHealth', 'unlockedPlanets', 'defeatedBosses',
+                         'completedMissions', 'unlockedAchievements', 'hotbar',
+                         'inventory', 'chestStorage', 'musicEnabled', 'sfxEnabled',
+                         'thirdPersonCamera', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'commanderName', 'gameMode', 'activePlanetId',
+                         'equippedSuitId', 'equippedToolId', 'xp', 'level',
+                         'health', 'maxHealth', 'unlockedPlanets', 'defeatedBosses',
+                         'completedMissions', 'unlockedAchievements', 'hotbar',
+                         'inventory', 'chestStorage', 'musicEnabled', 'sfxEnabled',
+                         'thirdPersonCamera', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidCommanderProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidCommanderProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'commanderName', 'gameMode', 'activePlanetId',
+                           'equippedSuitId', 'equippedToolId', 'xp', 'level',
+                           'health', 'maxHealth', 'unlockedPlanets', 'defeatedBosses',
+                           'completedMissions', 'unlockedAchievements', 'hotbar',
+                           'inventory', 'chestStorage', 'musicEnabled', 'sfxEnabled',
+                           'thirdPersonCamera', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /planet_deltas/{planetId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(planetId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(planetId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['userId', 'planetId', 'seed', 'deltas', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'planetId', 'seed', 'deltas', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidPlanetDelta(incoming(), planetId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(planetId) &&
+                         request.auth.uid == userId &&
+                         isValidPlanetDelta(incoming(), planetId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().planetId == existing().planetId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deltas', 'seed', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(planetId) && request.auth.uid == userId;
+      }
+    }
+  }
+}

@@ -1,0 +1,2189 @@
+package com.example.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.ArmorSlot
+import com.example.data.CommanderProfile
+import com.example.data.CraftingRecipe
+import com.example.data.EnderPokemonPokedex
+import com.example.data.GameCatalog
+import com.example.data.GameMode
+import com.example.data.InventorySlot
+import com.example.data.ItemCategory
+import com.example.data.PokemonSpecies
+import com.example.data.PokemonType
+import com.example.data.UpgradeTrack
+import com.example.ui.theme.CosmoCyan
+import com.example.ui.theme.CosmoViolet
+import com.example.ui.theme.CrimsonAlert
+import com.example.ui.theme.EmeraldBio
+import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.SpaceAbyss
+import com.example.ui.theme.SpaceBorder
+import com.example.ui.theme.SpacePanel
+import com.example.ui.theme.SpaceVoid
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+private fun SpaceModalShell(
+    title: String,
+    accent: Color = CosmoCyan,
+    maxWidth: Dp = 660.dp,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SpaceVoid.copy(alpha = 0.78f))
+                .padding(10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .fillMaxWidth()
+                    .heightIn(max = 680.dp)
+                    .border(1.5.dp, accent.copy(alpha = 0.75f), RoundedCornerShape(18.dp)),
+                shape = RoundedCornerShape(18.dp),
+                color = SpaceAbyss
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.Bold)
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("modal_close_button")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = TextPrimary)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InventorySlotBox(
+    slot: InventorySlot,
+    selected: Boolean = false,
+    placeholder: String = "",
+    highlightColor: Color = CosmoCyan,
+    testTag: String = "",
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) SpacePanel else Color(0xFF141926))
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) highlightColor else SpaceBorder,
+                shape = RoundedCornerShape(6.dp)
+            )
+            .clickable(onClick = onClick)
+            .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it },
+        contentAlignment = Alignment.Center
+    ) {
+        if (!slot.isEmpty) {
+            MinecraftItemIcon(
+                itemId = slot.itemId,
+                contentDescription = GameCatalog.getItem(slot.itemId)?.name ?: slot.itemId,
+                modifier = Modifier.size(26.dp)
+            )
+            if (slot.count > 1) {
+                Text(
+                    text = "${slot.count}",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .background(SpaceVoid.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+                        .padding(horizontal = 2.dp)
+                )
+            }
+        } else if (placeholder.isNotEmpty()) {
+            Text(
+                text = placeholder,
+                color = TextSecondary.copy(alpha = 0.55f),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+private enum class InventoryFilter(val label: String) {
+    ALL("All"),
+    BLOCKS("Blocks"),
+    GEAR("Tools & Armor"),
+    RESOURCES("Resources"),
+    FOOD("Food")
+}
+
+private fun matchesInventoryFilter(itemId: String, filter: InventoryFilter): Boolean {
+    if (filter == InventoryFilter.ALL) return true
+    if (itemId.isBlank()) return false
+    val cat = GameCatalog.getItem(itemId)?.category ?: return false
+    return when (filter) {
+        InventoryFilter.ALL -> true
+        InventoryFilter.BLOCKS -> cat == ItemCategory.BLOCK
+        InventoryFilter.GEAR -> cat == ItemCategory.TOOL || cat == ItemCategory.WEAPON || cat == ItemCategory.ARMOR || cat == ItemCategory.SUIT
+        InventoryFilter.RESOURCES -> cat == ItemCategory.MATERIAL || cat == ItemCategory.TECH
+        InventoryFilter.FOOD -> cat == ItemCategory.FOOD
+    }
+}
+
+@Composable
+private fun ScrollableGridSlotCard(
+    slot: InventorySlot,
+    slotLabel: String,
+    selected: Boolean,
+    accent: Color = CosmoCyan,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val item = if (slot.isEmpty) null else GameCatalog.getItem(slot.itemId)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(62.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) SpacePanel else Color(0xFF141926))
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) accent else SpaceBorder,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+            .padding(4.dp)
+    ) {
+        if (slot.isEmpty) {
+            Text(
+                text = slotLabel,
+                fontSize = 9.sp,
+                color = TextSecondary.copy(alpha = 0.45f),
+                modifier = Modifier.align(Alignment.Center)
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                MinecraftItemIcon(
+                    itemId = slot.itemId,
+                    contentDescription = item?.name ?: slot.itemId,
+                    modifier = Modifier.size(26.dp)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = item?.name ?: slot.itemId,
+                    fontSize = 9.sp,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (slot.count > 1) {
+                Text(
+                    text = "${slot.count}",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .background(SpaceVoid.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerInventoryGrid36(
+    slots: List<InventorySlot>,
+    selectedIndex: Int?,
+    onSlotTap: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("BACKPACK (SCROLLABLE) & HOTBAR", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 58.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .background(SpacePanel.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                .border(1.dp, SpaceBorder, RoundedCornerShape(10.dp))
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items((9 until CommanderProfile.TOTAL_SLOTS).toList(), key = { it }) { idx ->
+                val s = slots.getOrElse(idx) { InventorySlot() }
+                ScrollableGridSlotCard(
+                    slot = s,
+                    slotLabel = "#${idx - 8}",
+                    selected = selectedIndex == idx,
+                    testTag = "inv_slot_$idx",
+                    onClick = { onSlotTap(idx) }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .background(SpacePanel.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+        ) {
+            for (col in 0 until 9) {
+                val s = slots.getOrElse(col) { InventorySlot() }
+                InventorySlotBox(
+                    slot = s,
+                    selected = selectedIndex == col,
+                    highlightColor = SolarAmber,
+                    testTag = "inv_hotbar_$col",
+                    onClick = { onSlotTap(col) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun InventoryModal(
+    profile: CommanderProfile,
+    onSwapSlots: (Int, Int) -> Unit,
+    onConsolidate: () -> Unit,
+    onMoveToHotbar: (Int) -> Unit,
+    onSplitSlot: (Int) -> Unit,
+    onDiscardSlot: (Int, Boolean) -> Unit,
+    onEquipArmorFromSlot: (Int) -> Unit,
+    onUnequipArmor: (ArmorSlot) -> Unit,
+    onEquipSuit: (String) -> Unit,
+    onMatchGrid: (List<String>, Int) -> CraftingRecipe?,
+    onCraftFromGrid: (List<String>, Int) -> Boolean,
+    onGiveCreativeItem: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isCreative = profile.gameMode == GameMode.CREATIVE.name
+    var activeTab by remember { mutableIntStateOf(0) }
+    var selectedSlot by remember { mutableStateOf<Int?>(null) }
+    var activeFilter by remember { mutableStateOf(InventoryFilter.ALL) }
+    val craftGrid = remember { mutableStateListOf("", "", "", "") }
+
+    val matchedRecipe = onMatchGrid(craftGrid.toList(), 2)
+    val selectedSlotData = selectedSlot?.let { profile.slots.getOrNull(it) }?.takeIf { !it.isEmpty }
+    val selectedItem = selectedSlotData?.let { GameCatalog.getItem(it.itemId) }
+    val filteredBackpackIndices = remember(profile.slots, activeFilter) {
+        (9 until CommanderProfile.TOTAL_SLOTS).filter { idx ->
+            val s = profile.slots.getOrElse(idx) { InventorySlot() }
+            if (activeFilter == InventoryFilter.ALL) true else matchesInventoryFilter(s.itemId, activeFilter)
+        }
+    }
+
+    SpaceModalShell(
+        title = "PERSISTENT INVENTORY & GEAR",
+        accent = CosmoCyan,
+        maxWidth = 820.dp,
+        onDismiss = onDismiss
+    ) {
+        if (isCreative) {
+            TabRow(
+                selectedTabIndex = activeTab,
+                containerColor = SpacePanel,
+                contentColor = CosmoCyan
+            ) {
+                Tab(selected = activeTab == 0, onClick = { activeTab = 0 }, text = { Text("Inventory & Craft") })
+                Tab(selected = activeTab == 1, onClick = { activeTab = 1 }, text = { Text("Creative Catalog") })
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        if (activeTab == 1 && isCreative) {
+            val allItems = remember {
+                (GameCatalog.blockItems + GameCatalog.toolsAndWeapons + GameCatalog.armorPieces + GameCatalog.suits + GameCatalog.techItems + GameCatalog.foods + GameCatalog.materials)
+                    .distinctBy { it.id }
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 150.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 200.dp, max = 420.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(allItems, key = { it.id }) { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SpacePanel, RoundedCornerShape(10.dp))
+                            .border(1.dp, SpaceBorder, RoundedCornerShape(10.dp))
+                            .clickable { onGiveCreativeItem(item.id) }
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            MinecraftItemIcon(item.id, item.name, Modifier.size(26.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(item.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.category.name, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            }
+                        }
+                        Text("+ GET", style = MaterialTheme.typography.labelMedium, color = CosmoCyan)
+                    }
+                }
+            }
+        } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isWide = maxWidth >= 560.dp
+
+                val gearAndPocketCraftPane: @Composable (Modifier) -> Unit = { mod ->
+                    Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Armor Slots + 2x2 Pocket Crafting
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(SpacePanel, RoundedCornerShape(12.dp))
+                                .border(1.dp, SpaceBorder, RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("ARMOR (${profile.totalArmorPoints()}/30)", style = MaterialTheme.typography.labelSmall, color = CosmoCyan)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val armorPairs = listOf(
+                                    Triple(ArmorSlot.HELMET, profile.helmetId, "HLM"),
+                                    Triple(ArmorSlot.CHESTPLATE, profile.chestplateId, "CHT"),
+                                    Triple(ArmorSlot.LEGGINGS, profile.leggingsId, "LEG"),
+                                    Triple(ArmorSlot.BOOTS, profile.bootsId, "BOT")
+                                )
+                                armorPairs.forEach { (slotType, id, label) ->
+                                    InventorySlotBox(
+                                        slot = if (id.isBlank()) InventorySlot() else InventorySlot(id, 1),
+                                        placeholder = label,
+                                        highlightColor = EmeraldBio,
+                                        onClick = {
+                                            val sel = selectedSlot
+                                            if (sel != null && selectedItem?.armorSlot == slotType) {
+                                                onEquipArmorFromSlot(sel)
+                                                selectedSlot = null
+                                            } else if (id.isNotBlank()) {
+                                                onUnequipArmor(slotType)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            Text("POCKET CRAFTING (2x2)", style = MaterialTheme.typography.labelSmall, color = CosmoViolet)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (r in 0 until 2) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            for (c in 0 until 2) {
+                                                val cellIdx = r * 2 + c
+                                                val cellId = craftGrid[cellIdx]
+                                                InventorySlotBox(
+                                                    slot = if (cellId.isBlank()) InventorySlot() else InventorySlot(cellId, 1),
+                                                    onClick = {
+                                                        if (cellId.isNotBlank()) {
+                                                            craftGrid[cellIdx] = ""
+                                                        } else if (selectedItem != null) {
+                                                            val used = craftGrid.count { it == selectedItem.id }
+                                                            if (isCreative || profile.countItem(selectedItem.id) > used) {
+                                                                craftGrid[cellIdx] = selectedItem.id
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                InventorySlotBox(
+                                    slot = if (matchedRecipe != null) InventorySlot(matchedRecipe.resultItemId, matchedRecipe.resultCount) else InventorySlot(),
+                                    selected = matchedRecipe != null,
+                                    highlightColor = EmeraldBio,
+                                    onClick = {
+                                        if (matchedRecipe != null && onCraftFromGrid(craftGrid.toList(), 2)) {
+                                            trimCraftGridAfterCraft(craftGrid, matchedRecipe, profile, isCreative)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        // 2x2 Quick-Craft Pills
+                        val pocketCraftables = remember(profile.slots, isCreative) {
+                            GameCatalog.recipes.filter { r ->
+                                r.gridSize <= 2 && (isCreative || r.ingredients.all { (id, req) -> profile.countItem(id) >= req })
+                            }
+                        }
+                        if (pocketCraftables.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("QUICK:", style = MaterialTheme.typography.labelSmall, color = EmeraldBio)
+                                pocketCraftables.forEach { recipe ->
+                                    val item = GameCatalog.getItem(recipe.resultItemId)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = SpacePanel,
+                                        modifier = Modifier
+                                            .border(1.dp, EmeraldBio.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                            .clickable { fillGridFromRecipe(recipe, craftGrid, 2) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            MinecraftItemIcon(recipe.resultItemId, item?.name, Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                "${item?.name ?: recipe.resultItemId} x${recipe.resultCount}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Space Suits bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("SUIT:", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            GameCatalog.suits.forEach { suit ->
+                                val unlocked = isCreative || suit.id == "suit_basic" || suit.id == profile.equippedSuitId || profile.countItem(suit.id) > 0
+                                if (unlocked) {
+                                    FilterChip(
+                                        selected = profile.equippedSuitId == suit.id,
+                                        onClick = { onEquipSuit(suit.id) },
+                                        label = { Text(suit.name, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val storageGridPane: @Composable (Modifier) -> Unit = { mod ->
+                    Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // Storage Telemetry + Sort/Stack CTA
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Default.CloudDone, contentDescription = "Persistent Save", tint = EmeraldBio, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "${profile.usedSlotCount()}/36 SLOTS • ${profile.totalStoredItemCount()} ITEMS",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldBio,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onConsolidate()
+                                    selectedSlot = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .testTag("inv_sort_button")
+                            ) {
+                                Icon(Icons.Default.Sort, contentDescription = null, tint = CosmoCyan, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("SORT & STACK", fontSize = 10.sp, color = CosmoCyan, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        // Category Filter Chips
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            InventoryFilter.entries.forEach { filter ->
+                                FilterChip(
+                                    selected = activeFilter == filter,
+                                    onClick = { activeFilter = filter },
+                                    label = { Text(filter.label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        // Scrollable Backpack Grid (27 persistent slots)
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 62.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 148.dp, max = 235.dp)
+                                .background(SpacePanel.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .border(1.dp, SpaceBorder, RoundedCornerShape(12.dp))
+                                .padding(8.dp)
+                                .testTag("inventory_scrollable_grid"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (filteredBackpackIndices.isEmpty()) {
+                                item {
+                                    Text(
+                                        text = "No ${activeFilter.label.lowercase()} stored in backpack.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        modifier = Modifier.padding(8.dp)
+                                    )
+                                }
+                            } else {
+                                items(filteredBackpackIndices, key = { it }) { idx ->
+                                    val s = profile.slots.getOrElse(idx) { InventorySlot() }
+                                    ScrollableGridSlotCard(
+                                        slot = s,
+                                        slotLabel = "#${idx - 8}",
+                                        selected = selectedSlot == idx,
+                                        accent = CosmoCyan,
+                                        testTag = "inv_slot_$idx",
+                                        onClick = {
+                                            val prev = selectedSlot
+                                            if (prev == null) {
+                                                if (!s.isEmpty) selectedSlot = idx
+                                            } else if (prev == idx) {
+                                                selectedSlot = null
+                                            } else {
+                                                onSwapSlots(prev, idx)
+                                                selectedSlot = null
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Selected Item Inspector & Quick Actions
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SpacePanel.copy(alpha = 0.78f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, if (selectedItem != null) CosmoCyan.copy(alpha = 0.6f) else SpaceBorder, RoundedCornerShape(10.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (selectedItem != null && selectedSlotData != null) {
+                                        "${selectedItem.name} x${selectedSlotData.count} • ${selectedItem.description}"
+                                    } else {
+                                        "Tap any item to inspect, split, equip, or tap another slot to move/stack."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selectedItem != null) CosmoCyan else TextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (selectedItem != null && selectedSlot != null && selectedSlotData != null) {
+                                    val curIdx = selectedSlot!!
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (selectedItem.armorSlot != null) {
+                                            Button(
+                                                onClick = {
+                                                    onEquipArmorFromSlot(curIdx)
+                                                    selectedSlot = null
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(30.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldBio, contentColor = SpaceVoid)
+                                            ) {
+                                                Text("EQUIP", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        if (curIdx >= CommanderProfile.HOTBAR_SLOTS) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onMoveToHotbar(curIdx)
+                                                    selectedSlot = null
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier
+                                                    .height(30.dp)
+                                                    .testTag("inv_to_hotbar_button")
+                                            ) {
+                                                Text("TO HOTBAR", fontSize = 10.sp, color = SolarAmber, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        if (selectedSlotData.count >= 2) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onSplitSlot(curIdx)
+                                                    selectedSlot = null
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier
+                                                    .height(30.dp)
+                                                    .testTag("inv_split_button")
+                                            ) {
+                                                Text("SPLIT ½", fontSize = 10.sp, color = CosmoCyan)
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                onDiscardSlot(curIdx, false)
+                                                if (selectedSlotData.count <= 1) selectedSlot = null
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            modifier = Modifier
+                                                .height(30.dp)
+                                                .testTag("inv_drop_one_button")
+                                        ) {
+                                            Text("DROP 1", fontSize = 10.sp, color = TextPrimary)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                onDiscardSlot(curIdx, true)
+                                                selectedSlot = null
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            modifier = Modifier
+                                                .height(30.dp)
+                                                .testTag("inv_clear_slot_button")
+                                        ) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = CrimsonAlert, modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(3.dp))
+                                            Text("CLEAR", fontSize = 10.sp, color = CrimsonAlert)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Pinned 9-Slot Hotbar Strip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .background(SpacePanel.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                .border(1.dp, SolarAmber.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("HOTBAR:", style = MaterialTheme.typography.labelSmall, color = SolarAmber, fontWeight = FontWeight.Bold)
+                            for (col in 0 until 9) {
+                                val s = profile.slots.getOrElse(col) { InventorySlot() }
+                                InventorySlotBox(
+                                    slot = s,
+                                    selected = selectedSlot == col,
+                                    highlightColor = SolarAmber,
+                                    testTag = "inv_hotbar_$col",
+                                    onClick = {
+                                        val prev = selectedSlot
+                                        if (prev == null) {
+                                            if (!s.isEmpty) selectedSlot = col
+                                        } else if (prev == col) {
+                                            selectedSlot = null
+                                        } else {
+                                            onSwapSlots(prev, col)
+                                            selectedSlot = null
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        gearAndPocketCraftPane(
+                            Modifier
+                                .weight(0.88f)
+                                .verticalScroll(rememberScrollState())
+                        )
+                        storageGridPane(Modifier.weight(1.32f))
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        gearAndPocketCraftPane(Modifier.fillMaxWidth())
+                        storageGridPane(Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CraftingTableModal(
+    profile: CommanderProfile,
+    onMatchGrid: (List<String>, Int) -> CraftingRecipe?,
+    onCraftFromGrid: (List<String>, Int) -> Boolean,
+    onCraftRecipe: (CraftingRecipe) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isCreative = profile.gameMode == GameMode.CREATIVE.name
+    var activeTab by remember { mutableIntStateOf(0) }
+    var filterCat by remember { mutableStateOf<ItemCategory?>(null) }
+    var craftableOnly by remember { mutableStateOf(false) }
+    var selectedGridCell by remember { mutableStateOf<Int?>(null) }
+    val craftGrid3x3 = remember { mutableStateListOf("", "", "", "", "", "", "", "", "") }
+    val matched = onMatchGrid(craftGrid3x3.toList(), 3)
+    val matchedItem = matched?.let { GameCatalog.getItem(it.resultItemId) }
+
+    val recipes = remember(filterCat, craftableOnly, profile.slots, isCreative) {
+        GameCatalog.recipes.filter { r ->
+            val catOk = filterCat == null || r.category == filterCat
+            val canCraft = isCreative || r.ingredients.all { (id, req) -> profile.countItem(id) >= req }
+            catOk && (!craftableOnly || canCraft)
+        }
+    }
+
+    val resourceEntries = remember(profile.slots) {
+        profile.allItemCounts().entries.mapNotNull { (id, qty) ->
+            val item = GameCatalog.getItem(id) ?: return@mapNotNull null
+            Triple(id, item, qty)
+        }
+    }
+
+    SpaceModalShell(
+        title = "WORKBENCH & CRAFTING",
+        accent = CosmoViolet,
+        maxWidth = 780.dp,
+        onDismiss = onDismiss
+    ) {
+        TabRow(
+            selectedTabIndex = activeTab,
+            containerColor = SpacePanel,
+            contentColor = CosmoViolet
+        ) {
+            Tab(selected = activeTab == 0, onClick = { activeTab = 0 }, text = { Text("3x3 Workbench") })
+            Tab(selected = activeTab == 1, onClick = { activeTab = 1 }, text = { Text("Recipe Book (${recipes.size})") })
+        }
+        Spacer(Modifier.height(8.dp))
+
+        if (activeTab == 0) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isWide = maxWidth >= 520.dp
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        // Left Pane: 3x3 Crafting Grid + Output + Matched Action
+                        WorkbenchGridPane(
+                            profile = profile,
+                            isCreative = isCreative,
+                            craftGrid3x3 = craftGrid3x3,
+                            selectedGridCell = selectedGridCell,
+                            onSelectGridCell = { selectedGridCell = it },
+                            matched = matched,
+                            matchedItemName = matchedItem?.name,
+                            matchedItemDesc = matchedItem?.description,
+                            onCraftFromGrid = onCraftFromGrid,
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .verticalScroll(rememberScrollState())
+                        )
+
+                        // Right Pane: Collected Resources + Quick-Load Recipes
+                        WorkbenchResourcesPane(
+                            profile = profile,
+                            isCreative = isCreative,
+                            resourceEntries = resourceEntries,
+                            craftGrid3x3 = craftGrid3x3,
+                            selectedGridCell = selectedGridCell,
+                            onPlaceResource = { itemId ->
+                                val used = craftGrid3x3.count { it == itemId }
+                                if (isCreative || profile.countItem(itemId) > used) {
+                                    val target = selectedGridCell?.takeIf { craftGrid3x3[it].isBlank() }
+                                        ?: craftGrid3x3.indexOfFirst { it.isBlank() }
+                                    if (target in 0..8) {
+                                        craftGrid3x3[target] = itemId
+                                        selectedGridCell = null
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .verticalScroll(rememberScrollState())
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        WorkbenchGridPane(
+                            profile = profile,
+                            isCreative = isCreative,
+                            craftGrid3x3 = craftGrid3x3,
+                            selectedGridCell = selectedGridCell,
+                            onSelectGridCell = { selectedGridCell = it },
+                            matched = matched,
+                            matchedItemName = matchedItem?.name,
+                            matchedItemDesc = matchedItem?.description,
+                            onCraftFromGrid = onCraftFromGrid
+                        )
+                        WorkbenchResourcesPane(
+                            profile = profile,
+                            isCreative = isCreative,
+                            resourceEntries = resourceEntries,
+                            craftGrid3x3 = craftGrid3x3,
+                            selectedGridCell = selectedGridCell,
+                            onPlaceResource = { itemId ->
+                                val used = craftGrid3x3.count { it == itemId }
+                                if (isCreative || profile.countItem(itemId) > used) {
+                                    val target = selectedGridCell?.takeIf { craftGrid3x3[it].isBlank() }
+                                        ?: craftGrid3x3.indexOfFirst { it.isBlank() }
+                                    if (target in 0..8) {
+                                        craftGrid3x3[target] = itemId
+                                        selectedGridCell = null
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = craftableOnly,
+                    onClick = { craftableOnly = !craftableOnly },
+                    label = { Text("Craftable", style = MaterialTheme.typography.labelSmall) }
+                )
+                listOf(
+                    null to "All",
+                    ItemCategory.TOOL to "Tools",
+                    ItemCategory.WEAPON to "Weapons",
+                    ItemCategory.ARMOR to "Armor",
+                    ItemCategory.SUIT to "Suits",
+                    ItemCategory.FOOD to "Food",
+                    ItemCategory.BLOCK to "Blocks",
+                    ItemCategory.TECH to "Tech & Redstone"
+                ).forEach { (cat, label) ->
+                    FilterChip(
+                        selected = filterCat == cat,
+                        onClick = { filterCat = cat },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            if (recipes.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No matching craftable recipes yet. Mine wood, stone, or ores to unlock gear!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(recipes, key = { it.id }) { recipe ->
+                        val resultItem = GameCatalog.getItem(recipe.resultItemId)
+                        val canCraft = isCreative || recipe.ingredients.all { (id, req) ->
+                            profile.countItem(id) >= req
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SpacePanel,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, if (canCraft) CosmoCyan.copy(alpha = 0.75f) else SpaceBorder, RoundedCornerShape(12.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Mini 3x3 pattern blueprint preview
+                                MiniPatternPreview(recipe = recipe)
+                                Spacer(Modifier.width(10.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        MinecraftItemIcon(recipe.resultItemId, resultItem?.name, Modifier.size(24.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            "${resultItem?.name ?: recipe.resultItemId} x${recipe.resultCount}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                    Text(
+                                        resultItem?.description ?: "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        recipe.ingredients.forEach { (ingId, req) ->
+                                            val have = if (isCreative) req.toLong() else profile.countItem(ingId)
+                                            val ingName = GameCatalog.getItem(ingId)?.name ?: ingId
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                MinecraftItemIcon(ingId, ingName, Modifier.size(14.dp))
+                                                Spacer(Modifier.width(3.dp))
+                                                Text(
+                                                    text = "$ingName $have/$req",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (have >= req) EmeraldBio else CrimsonAlert
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.width(8.dp))
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Button(
+                                        onClick = { onCraftRecipe(recipe) },
+                                        enabled = canCraft,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("craft_${recipe.id}"),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = CosmoViolet, contentColor = TextPrimary)
+                                    ) {
+                                        Text("CRAFT", fontWeight = FontWeight.Bold)
+                                    }
+                                    if (canCraft) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                fillGridFromRecipe(recipe, craftGrid3x3, 3)
+                                                activeTab = 0
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) {
+                                            Text("LOAD GRID", fontSize = 10.sp, color = CosmoCyan)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkbenchGridPane(
+    profile: CommanderProfile,
+    isCreative: Boolean,
+    craftGrid3x3: MutableList<String>,
+    selectedGridCell: Int?,
+    onSelectGridCell: (Int?) -> Unit,
+    matched: CraftingRecipe?,
+    matchedItemName: String?,
+    matchedItemDesc: String?,
+    onCraftFromGrid: (List<String>, Int) -> Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(SpacePanel, RoundedCornerShape(12.dp))
+            .border(1.dp, SpaceBorder, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("COMBINE RESOURCES (3x3)", style = MaterialTheme.typography.labelSmall, color = CosmoViolet)
+            Text(
+                text = "CLEAR",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                modifier = Modifier
+                    .clickable {
+                        for (i in 0 until 9) craftGrid3x3[i] = ""
+                        onSelectGridCell(null)
+                    }
+                    .padding(4.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (r in 0 until 3) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (c in 0 until 3) {
+                            val idx = r * 3 + c
+                            val cellId = craftGrid3x3[idx]
+                            InventorySlotBox(
+                                slot = if (cellId.isBlank()) InventorySlot() else InventorySlot(cellId, 1),
+                                selected = selectedGridCell == idx,
+                                highlightColor = CosmoViolet,
+                                testTag = "workbench_cell_$idx",
+                                onClick = {
+                                    if (cellId.isNotBlank()) {
+                                        craftGrid3x3[idx] = ""
+                                    } else {
+                                        onSelectGridCell(if (selectedGridCell == idx) null else idx)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = TextPrimary)
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                InventorySlotBox(
+                    slot = if (matched != null) InventorySlot(matched.resultItemId, matched.resultCount) else InventorySlot(),
+                    selected = matched != null,
+                    highlightColor = EmeraldBio,
+                    testTag = "workbench_output_slot",
+                    onClick = {
+                        if (matched != null && onCraftFromGrid(craftGrid3x3.toList(), 3)) {
+                            trimCraftGridAfterCraft(craftGrid3x3, matched, profile, isCreative)
+                        }
+                    }
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (matched != null) "OUTPUT" else "EMPTY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (matched != null) EmeraldBio else TextSecondary
+                )
+            }
+        }
+
+        // Result Preview + Craft CTA
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = SpaceVoid.copy(alpha = 0.65f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, if (matched != null) EmeraldBio.copy(alpha = 0.6f) else SpaceBorder, RoundedCornerShape(10.dp))
+        ) {
+            Row(
+                modifier = Modifier.padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (matched != null) "${matchedItemName ?: matched.resultItemId} x${matched.resultCount}" else "Place resources in the 3x3 grid",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (matched != null) TextPrimary else TextSecondary
+                    )
+                    if (matchedItemDesc != null) {
+                        Text(matchedItemDesc, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (matched != null && onCraftFromGrid(craftGrid3x3.toList(), 3)) {
+                            trimCraftGridAfterCraft(craftGrid3x3, matched, profile, isCreative)
+                        }
+                    },
+                    enabled = matched != null,
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("workbench_craft_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldBio, contentColor = SpaceVoid)
+                ) {
+                    Text("CRAFT", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkbenchResourcesPane(
+    profile: CommanderProfile,
+    isCreative: Boolean,
+    resourceEntries: List<Triple<String, com.example.data.GameItem, Long>>,
+    craftGrid3x3: MutableList<String>,
+    selectedGridCell: Int?,
+    onPlaceResource: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val quickGear = remember(profile.slots, isCreative) {
+        GameCatalog.recipes.filter { r ->
+            (r.category == ItemCategory.TOOL || r.category == ItemCategory.WEAPON || r.category == ItemCategory.ARMOR || r.category == ItemCategory.BLOCK) &&
+                (isCreative || r.ingredients.all { (id, req) -> profile.countItem(id) >= req })
+        }.take(6)
+    }
+
+    Column(
+        modifier = modifier
+            .background(SpacePanel, RoundedCornerShape(12.dp))
+            .border(1.dp, SpaceBorder, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (quickGear.isNotEmpty()) {
+            Text("AUTO-FILL READY RECIPES", style = MaterialTheme.typography.labelSmall, color = EmeraldBio)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                quickGear.forEach { r ->
+                    val item = GameCatalog.getItem(r.resultItemId)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = SpaceVoid.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .border(1.dp, CosmoCyan.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .clickable { fillGridFromRecipe(r, craftGrid3x3, 3) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MinecraftItemIcon(r.resultItemId, item?.name, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(item?.name ?: r.resultItemId, style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                        }
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = if (selectedGridCell != null) "TAP RESOURCE TO PLACE IN CELL ${selectedGridCell + 1}"
+            else "COLLECTED RESOURCES (TAP TO PLACE IN GRID)",
+            style = MaterialTheme.typography.labelSmall,
+            color = CosmoCyan
+        )
+
+        if (resourceEntries.isEmpty() && !isCreative) {
+            Text(
+                "No collected resources yet. Chop trees or mine stone & ores in the world!",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        } else {
+            val displayItems = if (isCreative) {
+                listOf(
+                    "OAK_LOG", "OAK_PLANKS", "STICK", "COBBLESTONE", "IRON_INGOT", "GOLD_INGOT",
+                    "DIAMOND", "REDSTONE", "TITANIUM_ORE", "SOLAR_CORE", "HELIUM_CRYSTAL",
+                    "LAPIS", "COAL", "LEATHER", "GUNPOWDER", "SAND", "STRING", "OBSIDIAN",
+                    "GLOWSTONE", "TROPHY_BLOCK"
+                ).mapNotNull { id -> GameCatalog.getItem(id)?.let { Triple(id, it, 64L) } }
+            } else {
+                resourceEntries
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                displayItems.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        pair.forEach { (id, item, qty) ->
+                            val used = craftGrid3x3.count { it == id }
+                            val avail = (qty - used).coerceAtLeast(0L)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SpaceVoid.copy(alpha = 0.65f))
+                                    .border(1.dp, if (avail > 0) SpaceBorder else CrimsonAlert.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                    .clickable(enabled = avail > 0 || isCreative) { onPlaceResource(id) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    MinecraftItemIcon(id, item.name, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = if (isCreative) "∞" else "$avail",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (avail > 0) SolarAmber else CrimsonAlert,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPatternPreview(recipe: CraftingRecipe) {
+    val cells = remember(recipe.id) {
+        val list = MutableList(9) { "" }
+        fillGridFromRecipe(recipe, list, 3)
+        list
+    }
+    Column(
+        modifier = Modifier
+            .background(SpaceVoid.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+            .border(1.dp, SpaceBorder, RoundedCornerShape(6.dp))
+            .padding(3.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        for (r in 0 until 3) {
+            Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                for (c in 0 until 3) {
+                    val id = cells[r * 3 + c]
+                    Box(
+                        modifier = Modifier
+                            .size(13.dp)
+                            .background(Color(0xFF1A202E), RoundedCornerShape(2.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (id.isNotBlank()) {
+                            MinecraftItemIcon(id, null, Modifier.size(11.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun fillGridFromRecipe(recipe: CraftingRecipe, grid: MutableList<String>, size: Int) {
+    for (i in grid.indices) grid[i] = ""
+    if (recipe.pattern.isNotEmpty()) {
+        for (r in recipe.pattern.indices) {
+            if (r >= size) break
+            val rowStr = recipe.pattern[r]
+            for (c in rowStr.indices) {
+                if (c >= size) break
+                val ch = rowStr[c]
+                if (ch != ' ') {
+                    grid[r * size + c] = recipe.patternKey[ch] ?: ""
+                }
+            }
+        }
+    } else {
+        var idx = 0
+        for ((ingId, req) in recipe.ingredients) {
+            repeat(req) {
+                if (idx < size * size) {
+                    grid[idx++] = ingId
+                }
+            }
+        }
+    }
+}
+
+private fun trimCraftGridAfterCraft(
+    grid: MutableList<String>,
+    recipe: CraftingRecipe,
+    profile: CommanderProfile,
+    isCreative: Boolean
+) {
+    if (isCreative) return
+    val remaining = HashMap<String, Long>()
+    for (id in grid) {
+        if (id.isNotBlank() && !remaining.containsKey(id)) {
+            val usedInRecipe = recipe.ingredients[id] ?: 0
+            remaining[id] = (profile.countItem(id) - usedInRecipe).coerceAtLeast(0L)
+        }
+    }
+    for (i in grid.indices) {
+        val id = grid[i]
+        if (id.isBlank()) continue
+        val avail = remaining[id] ?: 0L
+        if (avail > 0L) {
+            remaining[id] = avail - 1L
+        } else {
+            grid[i] = ""
+        }
+    }
+}
+
+@Composable
+fun FurnaceModal(
+    profile: CommanderProfile,
+    onLoadInput: (Int) -> Unit,
+    onLoadFuel: (Int) -> Unit,
+    onClearInput: () -> Unit,
+    onClearFuel: () -> Unit,
+    onCollectOutput: () -> Unit,
+    onSmelt: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    SpaceModalShell(title = "FURNACE SMELTING", accent = SolarAmber, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SpacePanel, RoundedCornerShape(12.dp))
+                    .border(1.dp, SolarAmber.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("INPUT", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    InventorySlotBox(slot = profile.furnaceInput, placeholder = "ORE", onClick = onClearInput)
+                    Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(20.dp))
+                    InventorySlotBox(slot = profile.furnaceFuel, placeholder = "FUEL", onClick = onClearFuel)
+                    Text("FUEL", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = { onSmelt(false) },
+                        colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = SpaceVoid)
+                    ) {
+                        Text("SMELT x1", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = { onSmelt(true) }) {
+                        Text("SMELT ALL", color = SolarAmber)
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("OUTPUT", style = MaterialTheme.typography.labelSmall, color = EmeraldBio)
+                    InventorySlotBox(
+                        slot = profile.furnaceOutput,
+                        selected = !profile.furnaceOutput.isEmpty,
+                        highlightColor = EmeraldBio,
+                        placeholder = "OUT",
+                        onClick = onCollectOutput
+                    )
+                    if (!profile.furnaceOutput.isEmpty) {
+                        Text("TAP TO TAKE", style = MaterialTheme.typography.labelSmall, color = EmeraldBio)
+                    }
+                }
+            }
+
+            Text(
+                "Tap Raw Iron/Gold, Sand, Cobblestone, or Raw Meat below to load Input. Tap Coal or Wood to load Fuel.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+
+            PlayerInventoryGrid36(
+                slots = profile.slots,
+                selectedIndex = null,
+                onSlotTap = { idx ->
+                    val s = profile.slots.getOrElse(idx) { InventorySlot() }
+                    if (s.isEmpty) return@PlayerInventoryGrid36
+                    if (GameCatalog.findSmeltingOutput(s.itemId) != null) {
+                        onLoadInput(idx)
+                    } else if ((GameCatalog.getItem(s.itemId)?.fuelTicks ?: 0) > 0) {
+                        onLoadFuel(idx)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun ChestModal(
+    profile: CommanderProfile,
+    onDepositSlot: (Int) -> Unit,
+    onDepositAllBackpack: () -> Unit,
+    onWithdrawSlot: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    SpaceModalShell(title = "PERSISTENT CHEST VAULT (${profile.usedChestSlotCount()}/27)", accent = SolarAmber, maxWidth = 720.dp, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("CHEST VAULT (SCROLLABLE • TAP TO WITHDRAW)", style = MaterialTheme.typography.labelSmall, color = SolarAmber)
+                OutlinedButton(
+                    onClick = onDepositAllBackpack,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("chest_deposit_all_button")
+                ) {
+                    Text("STORE BACKPACK", fontSize = 10.sp, color = CosmoCyan, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 60.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .background(SpacePanel, RoundedCornerShape(10.dp))
+                    .border(1.dp, SolarAmber.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .padding(6.dp)
+                    .testTag("chest_scrollable_grid"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items((0 until CommanderProfile.CHEST_SLOTS).toList(), key = { it }) { idx ->
+                    val s = profile.chestSlots.getOrElse(idx) { InventorySlot() }
+                    ScrollableGridSlotCard(
+                        slot = s,
+                        slotLabel = "V${idx + 1}",
+                        selected = false,
+                        accent = SolarAmber,
+                        testTag = "chest_slot_$idx",
+                        onClick = { if (!s.isEmpty) onWithdrawSlot(idx) }
+                    )
+                }
+            }
+
+            Text("TAP INVENTORY ITEM BELOW TO DEPOSIT INTO CHEST", style = MaterialTheme.typography.labelSmall, color = CosmoCyan)
+            PlayerInventoryGrid36(
+                slots = profile.slots,
+                selectedIndex = null,
+                onSlotTap = { idx ->
+                    val s = profile.slots.getOrElse(idx) { InventorySlot() }
+                    if (!s.isEmpty) onDepositSlot(idx)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun PlanetMapModal(
+    profile: CommanderProfile,
+    onSelectPlanet: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isCreative = profile.gameMode == GameMode.CREATIVE.name
+    val currentSuitTier = GameCatalog.getItem(profile.equippedSuitId)?.suitTier ?: 0
+
+    SpaceModalShell(title = "INFINITE DIMENSIONS & WORLDS", accent = CosmoCyan, onDismiss = onDismiss) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(GameCatalog.planets, key = { it.id }) { planet ->
+                val unlocked = isCreative || planet.id in profile.unlockedPlanets
+                val isCurrent = planet.id == profile.activePlanetId
+                val bossDefeated = planet.boss.id in profile.defeatedBosses
+                val suitWarn = !isCreative && currentSuitTier < planet.requiredSuitTier
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SpacePanel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = if (isCurrent) 2.dp else 1.dp,
+                            color = if (isCurrent) CosmoCyan else SpaceBorder,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(planet.themeAccent, CircleShape)
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    "${planet.order}. ${planet.name} ${if (bossDefeated) "★" else ""}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = planet.themeAccent
+                                )
+                                Text(
+                                    "${planet.subtitle} • Boss: ${planet.boss.name}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    planet.hazardLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (suitWarn) SolarAmber else TextSecondary
+                                )
+                            }
+                        }
+                        if (!unlocked) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Lock, contentDescription = "Locked", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("LOCKED", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            }
+                        } else {
+                            Button(
+                                onClick = { onSelectPlanet(planet.id) },
+                                enabled = !isCurrent,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("travel_${planet.id}"),
+                                colors = ButtonDefaults.buttonColors(containerColor = CosmoCyan, contentColor = SpaceVoid)
+                            ) {
+                                Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isCurrent) "HERE" else "WARP")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MissionsModal(
+    profile: CommanderProfile,
+    onDismiss: () -> Unit
+) {
+    SpaceModalShell(title = "ADVANCEMENTS & TROPHIES", accent = EmeraldBio, onDismiss = onDismiss) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text(
+                    "Player Level ${profile.level} • ${profile.xp} XP",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SolarAmber
+                )
+            }
+            items(GameCatalog.missions, key = { it.id }) { m ->
+                val done = m.id in profile.completedMissions
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SpacePanel, RoundedCornerShape(12.dp))
+                        .border(1.dp, if (done) EmeraldBio else SpaceBorder, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = if (done) EmeraldBio else TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(m.title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text(m.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    }
+                    Text("+${m.rewardXp} XP", style = MaterialTheme.typography.labelMedium, color = SolarAmber)
+                }
+            }
+            item {
+                Spacer(Modifier.height(6.dp))
+                Text("ACHIEVEMENTS (${profile.unlockedAchievements.size})", style = MaterialTheme.typography.labelMedium, color = CosmoViolet)
+                if (profile.unlockedAchievements.isEmpty()) {
+                    Text("Craft tools, enter portals & defeat bosses to earn badges!", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                } else {
+                    profile.unlockedAchievements.forEach { badge ->
+                        Text("★ $badge", style = MaterialTheme.typography.bodyMedium, color = CosmoCyan, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PauseModal(
+    profile: CommanderProfile,
+    onToggleMusic: () -> Unit,
+    onToggleSfx: () -> Unit,
+    onToggleCamera: () -> Unit,
+    onSaveAndExit: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    SpaceModalShell(title = "GAME PAUSED", accent = CosmoCyan, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Background Music", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Switch(checked = profile.musicEnabled, onCheckedChange = { onToggleMusic() })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Sound Effects", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Switch(checked = profile.sfxEnabled, onCheckedChange = { onToggleSfx() })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Third-Person Camera", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Switch(checked = profile.thirdPersonCamera, onCheckedChange = { onToggleCamera() })
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth().height(50.dp).minimumInteractiveComponentSize(),
+                colors = ButtonDefaults.buttonColors(containerColor = CosmoCyan, contentColor = SpaceVoid)
+            ) {
+                Text("RESUME GAME", fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onSaveAndExit,
+                modifier = Modifier.fillMaxWidth().height(50.dp).minimumInteractiveComponentSize()
+            ) {
+                Text("SAVE & RETURN TO MENU", color = TextPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+fun UpgradeForgeModal(
+    profile: CommanderProfile,
+    onUpgradeTrack: (UpgradeTrack) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isCreative = profile.gameMode == GameMode.CREATIVE.name
+    SpaceModalShell(
+        title = "COSMIC UPGRADE FORGE & REDSTONE",
+        accent = SolarAmber,
+        maxWidth = 760.dp,
+        onDismiss = onDismiss
+    ) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SpacePanel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, SolarAmber.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Level ${profile.level} • ${profile.xp} XP",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = SolarAmber,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                "Upgrades: ${profile.totalUpgradeCount()}/${UpgradeTrack.entries.size * CommanderProfile.MAX_UPGRADE_LEVEL}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CosmoCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            "Max HP ${profile.effectiveMaxHealth()} • Max O₂ ${profile.effectiveMaxOxygen()} • Armor ${profile.totalArmorPoints()}/30 • Suit: ${GameCatalog.getItem(profile.equippedSuitId)?.name ?: "Basic"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            items(UpgradeTrack.entries, key = { it.id }) { track ->
+                val curLvl = profile.upgradeLevelOf(track)
+                val isMax = curLvl >= CommanderProfile.MAX_UPGRADE_LEVEL
+                val xpCost = track.xpCostForNextLevel(curLvl)
+                val matCosts = if (isMax) emptyMap() else track.materialCostsForNextLevel(curLvl)
+                val hasXp = isCreative || profile.xp >= xpCost
+                val hasMats = isCreative || matCosts.all { (id, req) -> profile.countItem(id) >= req }
+                val canUpgrade = !isMax && hasXp && hasMats
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SpacePanel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = 1.dp,
+                            color = when {
+                                isMax -> EmeraldBio.copy(alpha = 0.7f)
+                                canUpgrade -> CosmoCyan.copy(alpha = 0.75f)
+                                else -> SpaceBorder
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "${track.title} (Lv.$curLvl/${CommanderProfile.MAX_UPGRADE_LEVEL})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isMax) EmeraldBio else TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                track.bonusPerLevelLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CosmoCyan
+                            )
+                            // Level Pips
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (step in 1..CommanderProfile.MAX_UPGRADE_LEVEL) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(24.dp)
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(if (step <= curLvl) SolarAmber else SpaceVoid)
+                                            .border(1.dp, if (step <= curLvl) SolarAmber else SpaceBorder, RoundedCornerShape(3.dp))
+                                    )
+                                }
+                            }
+                            if (!isMax) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isCreative) "XP: Free" else "XP: ${profile.xp}/$xpCost",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasXp) EmeraldBio else CrimsonAlert,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    matCosts.forEach { (ingId, req) ->
+                                        val have = if (isCreative) req.toLong() else profile.countItem(ingId)
+                                        val ingName = GameCatalog.getItem(ingId)?.name ?: ingId
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            MinecraftItemIcon(ingId, ingName, Modifier.size(14.dp))
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                text = "$ingName $have/$req",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (have >= req) EmeraldBio else CrimsonAlert
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.width(10.dp))
+                        Button(
+                            onClick = { onUpgradeTrack(track) },
+                            enabled = canUpgrade,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("upgrade_${track.id}"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isMax) EmeraldBio else SolarAmber,
+                                contentColor = SpaceVoid
+                            )
+                        ) {
+                            Text(if (isMax) "MAX" else "UPGRADE", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SpacePanel.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, CosmoViolet.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Bolt, contentDescription = null, tint = CrimsonAlert, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("REDSTONE & TIER 4-6 GEAR GUIDE", style = MaterialTheme.typography.labelMedium, color = CosmoViolet, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            "• Redstone Circuits: Place Redstone Dust as wire, flip Levers or place Redstone Torches to power Lamps, Pistons (lift blocks), TNT (detonate), and Dispensers (auto-fire plasma turrets!).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        Text(
+                            "• Upgraded Gear Tiers: Craft Tier 4 Titanium & Tier 5 Starforged Solar tools/armor + Tier 6 Cosmic Overlord Suit at the 3x3 Workbench.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EnderPokedexModal(
+    onSummonPokemon: (Int) -> Unit,
+    onSummonFullTeam: () -> Unit,
+    onSummonVerityWarden: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedType by remember { mutableStateOf<PokemonType?>(null) }
+
+    val filteredPokemon: List<PokemonSpecies> = remember(searchQuery, selectedType) {
+        EnderPokemonPokedex.search(searchQuery, selectedType)
+    }
+
+    SpaceModalShell(
+        title = "ENDER POKÉ-TEAM (${EnderPokemonPokedex.allPokemon.size} POKÉMON) & VERITY",
+        accent = CosmoViolet,
+        maxWidth = 820.dp,
+        onDismiss = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onSummonFullTeam,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("summon_ender_team_boss"),
+                    colors = ButtonDefaults.buttonColors(containerColor = CosmoViolet, contentColor = Color.White)
+                ) {
+                    Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("SUMMON ENDER POKÉMON TEAM BOSS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = onSummonVerityWarden,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("summon_verity_warden"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00F5D4), contentColor = SpaceVoid)
+                ) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("SUMMON VERITY WARDEN", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Pokémon", tint = CosmoCyan) },
+                placeholder = { Text("Search all 1,025 Pokémon by name or #Dex (e.g. Pikachu, 384, Pecharunt)", fontSize = 12.sp, color = TextSecondary) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pokedex_search_input"),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedBorderColor = CosmoViolet,
+                    unfocusedBorderColor = SpaceBorder,
+                    focusedContainerColor = SpacePanel,
+                    unfocusedContainerColor = SpacePanel
+                )
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = selectedType == null,
+                    onClick = { selectedType = null },
+                    label = { Text("All Types (${EnderPokemonPokedex.allPokemon.size})", style = MaterialTheme.typography.labelSmall) }
+                )
+                PokemonType.entries.forEach { pType ->
+                    FilterChip(
+                        selected = selectedType == pType,
+                        onClick = { selectedType = if (selectedType == pType) null else pType },
+                        label = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(pType.primaryColor))
+                                )
+                                Text(pType.displayName, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    )
+                }
+            }
+
+            Text(
+                text = "Showing ${filteredPokemon.size} of ${EnderPokemonPokedex.allPokemon.size} National Pokédex Ender Champions",
+                style = MaterialTheme.typography.labelSmall,
+                color = CosmoCyan
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 180.dp, max = 330.dp)
+                    .testTag("pokedex_pokemon_list"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(filteredPokemon, key = { it.dexNumber }) { sp ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SpacePanel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(sp.primaryColor).copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(sp.primaryColor))
+                                        .border(2.dp, Color(sp.accentColor), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = sp.primaryType.code,
+                                        color = SpaceVoid,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "${sp.formattedDex} ${sp.enderTitle}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${sp.typeBadge} • ${sp.signatureMove}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(sp.accentColor),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = { onSummonPokemon(sp.dexNumber) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("summon_pokemon_${sp.dexNumber}"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(sp.primaryColor),
+                                    contentColor = SpaceVoid
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text("SUMMON", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

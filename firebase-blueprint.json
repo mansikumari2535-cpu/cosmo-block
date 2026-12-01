@@ -1,0 +1,170 @@
+{
+  "entities": {
+    "CommanderProfile": {
+      "title": "CommanderProfile",
+      "description": "Player progression, inventory, unlocked planets, suits, and settings for Cosmo Block.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "commanderName": {
+          "type": "string",
+          "description": "Display name of the space explorer."
+        },
+        "gameMode": {
+          "type": "string",
+          "enum": ["SURVIVAL", "CREATIVE"],
+          "description": "Active gameplay mode."
+        },
+        "activePlanetId": {
+          "type": "string",
+          "description": "Currently active planet destination ID."
+        },
+        "equippedSuitId": {
+          "type": "string",
+          "description": "Currently equipped space suit ID."
+        },
+        "equippedToolId": {
+          "type": "string",
+          "description": "Currently equipped mining tool or weapon ID."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total accumulated experience points."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Commander progression level."
+        },
+        "health": {
+          "type": "integer",
+          "description": "Current player hit points."
+        },
+        "maxHealth": {
+          "type": "integer",
+          "description": "Maximum player hit points."
+        },
+        "unlockedPlanets": {
+          "type": "array",
+          "description": "List of unlocked planet IDs."
+        },
+        "defeatedBosses": {
+          "type": "array",
+          "description": "List of defeated planetary boss IDs."
+        },
+        "completedMissions": {
+          "type": "array",
+          "description": "List of completed mission IDs."
+        },
+        "unlockedAchievements": {
+          "type": "array",
+          "description": "List of unlocked achievement IDs."
+        },
+        "hotbar": {
+          "type": "array",
+          "description": "Ordered 9-slot hotbar item IDs."
+        },
+        "inventory": {
+          "type": "object",
+          "description": "Map of item IDs to stack quantities."
+        },
+        "chestStorage": {
+          "type": "object",
+          "description": "Map of item IDs to stored chest quantities."
+        },
+        "musicEnabled": {
+          "type": "boolean",
+          "description": "Whether background space music is enabled."
+        },
+        "sfxEnabled": {
+          "type": "boolean",
+          "description": "Whether sound effects are enabled."
+        },
+        "thirdPersonCamera": {
+          "type": "boolean",
+          "description": "Whether third-person camera is active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "commanderName",
+        "gameMode",
+        "activePlanetId",
+        "equippedSuitId",
+        "equippedToolId",
+        "xp",
+        "level",
+        "health",
+        "maxHealth",
+        "unlockedPlanets",
+        "defeatedBosses",
+        "completedMissions",
+        "unlockedAchievements",
+        "hotbar",
+        "inventory",
+        "chestStorage",
+        "musicEnabled",
+        "sfxEnabled",
+        "thirdPersonCamera",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlanetDelta": {
+      "title": "PlanetDelta",
+      "description": "Procedural world seed and player block modifications for a specific planet.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "planetId": {
+          "type": "string",
+          "description": "Planet destination identifier."
+        },
+        "seed": {
+          "type": "integer",
+          "description": "Procedural terrain generation seed."
+        },
+        "deltas": {
+          "type": "object",
+          "description": "Map of coordinate keys (x_y_z) to block ordinal integers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "planetId", "seed", "deltas", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CommanderProfile" },
+      "description": "Per-user Cosmo Block commander profile, progression, inventory, and preferences."
+    },
+    "/users/{userId}/planet_deltas/{planetId}": {
+      "schema": { "$ref": "#/entities/PlanetDelta" },
+      "description": "Per-planet terrain seed and block edit deltas owned by the user."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Cosmo Block",
+  "description": "A 3D voxel space exploration, mining, crafting, and survival adventure across the Solar System.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
