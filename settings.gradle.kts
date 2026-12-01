@@ -15,13 +15,13 @@ pluginManagement {
 plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }
 
 dependencyResolutionManagement {
-  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+  repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
   repositories {
     google()
     mavenCentral()
   }
 }
 
-rootProject.name = "Cosmo Block"
+rootProject.name = "cosmo-block"
 
-include(":app")
+include(":app", ":shared")

@@ -8,8 +8,11 @@ import com.example.engine.AtmosphereState
 import com.example.engine.ChunkMesher
 import com.example.engine.GameSimulation
 import com.example.engine.MobTextureAtlas
+import com.example.engine.MobTextureAtlasAndroid
+import com.example.engine.ChunkMeshAndroid
 import com.example.engine.PlanetWorld
 import com.example.engine.VoxelTextureAtlas
+import com.example.engine.VoxelTextureAtlasAndroid
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -62,8 +65,8 @@ class VoxelRenderPipeline {
         litEntityShader = ShaderProgram(ENTITY_VS, ENTITY_FS, "LitEntityShader")
         flatShader = ShaderProgram(FLAT_VS, FLAT_FS, "FlatOverlayShader")
 
-        atlasTextureId = VoxelTextureAtlas.createAndUploadTexture()
-        mobAtlasTextureId = MobTextureAtlas.createAndUploadTexture()
+        atlasTextureId = VoxelTextureAtlasAndroid.createAndUploadTexture()
+        mobAtlasTextureId = MobTextureAtlasAndroid.createAndUploadTexture()
         initStaticGeometry()
     }
 
@@ -137,10 +140,10 @@ class VoxelRenderPipeline {
                     val cx = pcx + dx
                     val cz = pcz + dz
                     if (world.getChunk(cx, cz) == null) continue
-                    val key = PlanetWorld.chunkKey(cx, cz)
+                    val key = world.chunkKey(cx, cz)
                     if (world.isChunkDirty(cx, cz) || !gpuChunks.containsKey(key)) {
                         gpuChunks[key]?.release()
-                        val cpuMesh = ChunkMesher.buildChunkMesh(world, cx, cz)
+                        val cpuMesh = ChunkMeshAndroid.buildChunkMesh(world, cx, cz)
                         gpuChunks[key] = GpuChunkMesh(cpuMesh)
                         world.clearChunkDirty(cx, cz)
                         built++

@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.currentTimeMillis
+
 enum class GameMode {
     SURVIVAL,
     CREATIVE
@@ -15,6 +17,95 @@ data class InventorySlot(
     val count: Int = 0
 ) {
     val isEmpty: Boolean get() = itemId.isBlank() || count <= 0
+}
+
+enum class VitalWarningType {
+    NONE,
+    LOW_HEALTH,
+    LOW_HUNGER,
+    LOW_OXYGEN
+}
+
+data class VitalWarningState(
+    val warningType: VitalWarningType,
+    val message: String,
+    val pulseAlpha: Float
+)
+
+fun computeVitalWarningState(
+    health: Long,
+    maxHealth: Long,
+    hunger: Long,
+    oxygen: Int,
+    maxOxygen: Int,
+    hasOxygenAtmosphere: Boolean,
+    gameMode: GameMode
+): VitalWarningState {
+    if (gameMode == GameMode.CREATIVE) {
+        return VitalWarningState(VitalWarningType.NONE, "", 0f)
+    }
+    val timeSec = (currentTimeMillis() / 1000.0)
+    val pulse = ((kotlin.math.sin(timeSec * 6.0) + 1.0) * 0.5).toFloat()
+
+    if (health <= 5L) {
+        return VitalWarningState(VitalWarningType.LOW_HEALTH, "CRITICAL HEALTH: $health / $maxHealth", 0.3f + pulse * 0.7f)
+    }
+    if (hunger <= 4L) {
+        return VitalWarningState(VitalWarningType.LOW_HUNGER, "STARVING: Hunger $hunger / 20", 0.2f + pulse * 0.6f)
+    }
+    if (!hasOxygenAtmosphere && oxygen <= 6) {
+        return VitalWarningState(VitalWarningType.LOW_OXYGEN, "OXYGEN DEPLETING: ${oxygen}s", 0.4f + pulse * 0.6f)
+    }
+    return VitalWarningState(VitalWarningType.NONE, "", 0f)
+}
+
+object ProfileCodec {
+    fun encodeSlots(slots: List<InventorySlot>): String {
+        return slots.joinToString(";") { s ->
+            if (s.isEmpty) "" else "${s.itemId}:${s.count}"
+        }
+    }
+
+    fun decodeSlots(raw: String, expectedSize: Int = 36): List<InventorySlot> {
+        if (raw.isBlank()) return List(expectedSize) { InventorySlot() }
+        val parts = raw.split(";")
+        return List(expectedSize) { idx ->
+            val token = parts.getOrNull(idx) ?: ""
+            if (token.isBlank()) {
+                InventorySlot()
+            } else {
+                val sub = token.split(":")
+                val id = sub.getOrNull(0) ?: ""
+                val cnt = sub.getOrNull(1)?.toIntOrNull() ?: 1
+                if (id.isBlank() || cnt <= 0) InventorySlot() else InventorySlot(id, cnt)
+            }
+        }
+    }
+
+    fun encodeLongMap(map: Map<String, Long>): String {
+        return map.entries.joinToString(",") { "${it.key}:${it.value}" }
+    }
+
+    fun decodeLongMap(raw: String): Map<String, Long> {
+        val map = LinkedHashMap<String, Long>()
+        if (raw.isBlank()) return map
+        for (item in raw.split(",")) {
+            val parts = item.split(":")
+            if (parts.size == 2) {
+                val k = parts[0]
+                val v = parts[1].toLongOrNull() ?: 0L
+                map[k] = v
+            }
+        }
+        return map
+    }
+
+    fun decodeCsv(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun encodeCsv(list: List<String>): String = list.joinToString(",")
 }
 
 data class CommanderProfile(
@@ -121,7 +212,6 @@ data class CommanderProfile(
         val mutable = normalizeSlots(slots).toMutableList()
         var remaining = amount
 
-        // 1. Top up existing stacks
         if (maxStack > 1) {
             for (i in mutable.indices) {
                 if (remaining <= 0) break
@@ -133,7 +223,6 @@ data class CommanderProfile(
                 }
             }
         }
-        // 2. Fill empty slots (hotbar first, then backpack)
         for (i in mutable.indices) {
             if (remaining <= 0) break
             if (mutable[i].isEmpty) {
@@ -203,19 +292,11 @@ data class CommanderProfile(
     }
 
     fun usedSlotCount(): Int = normalizeSlots(slots).count { !it.isEmpty }
-
     fun usedChestSlotCount(): Int = normalizeSlots(chestSlots, CHEST_SLOTS).count { !it.isEmpty }
-
     fun totalStoredItemCount(): Long = slots.sumOf { if (it.isEmpty) 0L else it.count.toLong() }
 
-    /**
-     * Merges matching backpack stacks, tops up matching hotbar stacks, and sorts backpack slots
-     * (9..35) by item category and name while preserving hotbar slot positions (0..8).
-     */
     fun consolidateInventory(): CommanderProfile {
         val mutable = normalizeSlots(slots).toMutableList()
-
-        // 1. Top up partial hotbar stacks from backpack slots 9..35
         for (h in 0 until HOTBAR_SLOTS) {
             val hs = mutable[h]
             if (hs.isEmpty) continue
@@ -235,7 +316,6 @@ data class CommanderProfile(
             mutable[h] = hs.copy(count = curCount)
         }
 
-        // 2. Merge identical stackable items inside backpack 9..35
         val backpackTotals = LinkedHashMap<String, Int>()
         val unstackables = ArrayList<InventorySlot>()
         for (b in HOTBAR_SLOTS until TOTAL_SLOTS) {
@@ -261,7 +341,6 @@ data class CommanderProfile(
             }
         }
 
-        // 3. Sort consolidated backpack slots by category priority, display name, and stack size
         consolidatedBackpack.sortWith(
             compareBy<InventorySlot>(
                 { slot ->
@@ -319,7 +398,6 @@ data class CommanderProfile(
                 return copy(slots = mutable)
             }
         }
-        // Hotbar is full -> swap with slot 0
         val old0 = mutable[0]
         mutable[0] = src.copy(count = rem)
         mutable[fromIdx] = old0

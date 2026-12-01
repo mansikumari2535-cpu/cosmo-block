@@ -46,7 +46,6 @@ data class AtmosphereState(
 )
 
 object DayNightAtmosphere {
-
     fun computePhase(dayTimeNormalized: Float): DayPhase {
         val t = ((dayTimeNormalized % 1f) + 1f) % 1f
         return when {
@@ -132,16 +131,13 @@ object DayNightAtmosphere {
         val sunDirY = sunSin / sunLen
         val sunDirZ = -0.32f / sunLen
 
-        // Day weight: 0 at night, 1 at high day
         val dayW = smoothstep(-0.14f, 0.34f, sunSin)
         val nightW = 1f - dayW
-        // Twilight peaks around sunSin == 0 (dawn & dusk)
         val twiRaw = (1f - (abs(sunSin) / 0.38f)).coerceIn(0f, 1f)
         val twiW = twiRaw * twiRaw * (3f - 2f * twiRaw)
 
         val isMars = planet.id == "mars"
 
-        // Night sky & ambient palette
         val nightTopR = if (isMars) 0.04f else 0.025f
         val nightTopG = if (isMars) 0.025f else 0.045f
         val nightTopB = if (isMars) 0.06f else 0.115f
@@ -158,7 +154,6 @@ object DayNightAtmosphere {
         val nightAmbG = if (isMars) 0.23f else 0.34f
         val nightAmbB = if (isMars) 0.32f else 0.54f
 
-        // Twilight (Dawn/Dusk) palette
         val isDawn = t < 0.25f || t > 0.75f
         val twiTopR = if (isMars) 0.14f else 0.18f
         val twiTopG = if (isMars) 0.06f else 0.15f
@@ -176,12 +171,10 @@ object DayNightAtmosphere {
         val twiAmbG = if (isMars) 0.58f else 0.72f
         val twiAmbB = if (isMars) 0.44f else 0.58f
 
-        // Day ambient
-        val dayAmbR = if (isMars) 1.0f else 1.0f
+        val dayAmbR = 1.0f
         val dayAmbG = if (isMars) 0.90f else 0.99f
         val dayAmbB = if (isMars) 0.80f else 0.96f
 
-        // Base day-to-night lerp, then blend twilight warmth on top
         val dnTopR = lerp(nightTopR, baseTopR, dayW)
         val dnTopG = lerp(nightTopG, baseTopG, dayW)
         val dnTopB = lerp(nightTopB, baseTopB, dayW)
@@ -216,7 +209,6 @@ object DayNightAtmosphere {
 
         val starAlpha = (1f - smoothstep(-0.18f, 0.24f, sunSin)).coerceIn(0f, 1f)
 
-        // Directional light follows Sun during day, Moon during night
         val rawLx = if (sunSin >= -0.05f) sunCos else -sunCos
         val rawLy = if (sunSin >= -0.05f) sunSin.coerceAtLeast(0.16f) else (-sunSin).coerceAtLeast(0.22f)
         val rawLz = -0.30f
