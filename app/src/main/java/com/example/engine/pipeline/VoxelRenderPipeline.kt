@@ -228,8 +228,14 @@ class VoxelRenderPipeline {
         val sz = camera.eyeZ - 32f
         if (sy > camera.eyeY - 12f) {
             val sunSize = when (pid) {
+                "mercury" -> 18f
                 "sun" -> 16f
+                "venus" -> 9.5f
                 "mars" -> 5.2f
+                "jupiter" -> 3.8f
+                "saturn" -> 3.2f
+                "uranus" -> 2.6f
+                "neptune" -> 2.2f
                 else -> 7.5f
             }
             drawLitCube(
@@ -245,15 +251,15 @@ class VoxelRenderPipeline {
             }
         }
 
-        when {
-            pid == "earth" -> {
+        when (pid) {
+            "earth" -> {
                 val mx = camera.eyeX - cos(sunAngle) * 86f
                 val my = camera.eyeY - sin(sunAngle) * 76f
                 if (my > camera.eyeY - 12f) {
                     drawLitCube(camera.vpMatrix, mx, my, sz, 5.8f, 5.8f, 5.8f, 0f, 0.88f, 0.92f, 1.0f, 1.0f, unlit = true)
                 }
             }
-            pid == "mars" -> {
+            "mars" -> {
                 // Phobos & Deimos twin moons orbiting Mars
                 val mx = camera.eyeX - cos(sunAngle) * 84f
                 val my = camera.eyeY - sin(sunAngle) * 72f
@@ -262,7 +268,7 @@ class VoxelRenderPipeline {
                     drawLitCube(camera.vpMatrix, mx + 12f, my + 7f, sz - 8f, 2.0f, 1.8f, 2.0f, 0.6f, 0.85f, 0.76f, 0.70f, 1.0f, unlit = true)
                 }
             }
-            pid == "moon" -> {
+            "moon" -> {
                 // Blue-green Earth rising above the Lunar horizon
                 val ex = camera.eyeX - 52f
                 val ey = camera.eyeY + 34f
@@ -270,7 +276,54 @@ class VoxelRenderPipeline {
                 drawLitCube(camera.vpMatrix, ex, ey, ez, 9.5f, 9.5f, 9.5f, 0.35f, 0.16f, 0.52f, 0.95f, 1.0f, unlit = true)
                 drawLitCube(camera.vpMatrix, ex + 1.4f, ey + 1.2f, ez + 1.4f, 6.2f, 5.4f, 6.2f, 0.35f, 0.30f, 0.78f, 0.36f, 1.0f, unlit = true)
             }
-            pid == "end" -> {
+            "mercury" -> {
+                // Scorching coronal flare & inner solar prominence
+                val fx = camera.eyeX + 46f
+                val fy = camera.eyeY + 40f
+                val fz = camera.eyeZ - 54f
+                drawLitCube(camera.vpMatrix, fx, fy, fz, 13f, 13f, 13f, 0.25f, 1.0f, 0.65f, 0.20f, 1.0f, unlit = true)
+            }
+            "venus" -> {
+                // Sulfur cloud halo & bright morning star
+                val vx = camera.eyeX - 50f
+                val vy = camera.eyeY + 36f
+                val vz = camera.eyeZ - 48f
+                drawLitCube(camera.vpMatrix, vx, vy, vz, 8.2f, 8.2f, 8.2f, 0.2f, 0.96f, 0.78f, 0.34f, 1.0f, unlit = true)
+            }
+            "jupiter" -> {
+                // Giant banded gas planet + Galilean moons
+                val jx = camera.eyeX - 50f
+                val jy = camera.eyeY + 38f
+                val jz = camera.eyeZ - 52f
+                drawLitCube(camera.vpMatrix, jx, jy, jz, 12.5f, 11.2f, 12.5f, 0.18f, 0.88f, 0.56f, 0.34f, 1.0f, unlit = true)
+                drawLitCube(camera.vpMatrix, jx, jy - 2.2f, jz, 12.8f, 2.4f, 12.8f, 0.18f, 0.78f, 0.26f, 0.16f, 1.0f, unlit = true)
+                drawLitCube(camera.vpMatrix, jx + 15f, jy + 5f, jz + 4f, 2.2f, 2.2f, 2.2f, 0f, 0.95f, 0.88f, 0.50f, 1.0f, unlit = true)
+            }
+            "saturn" -> {
+                // Golden globe + wide crystalline ring
+                val ax = camera.eyeX - 52f
+                val ay = camera.eyeY + 38f
+                val az = camera.eyeZ - 50f
+                drawLitCube(camera.vpMatrix, ax, ay, az, 9.2f, 8.6f, 9.2f, 0.35f, 0.94f, 0.82f, 0.48f, 1.0f, unlit = true)
+                drawLitCube(camera.vpMatrix, ax, ay, az, 21f, 0.7f, 21f, 0.35f, 0.98f, 0.90f, 0.65f, 0.95f, unlit = true)
+            }
+            "uranus" -> {
+                // Ice-cyan globe + steeply tilted ring
+                val ux = camera.eyeX - 50f
+                val uy = camera.eyeY + 36f
+                val uz = camera.eyeZ - 48f
+                drawLitCube(camera.vpMatrix, ux, uy, uz, 8.0f, 8.0f, 8.0f, 0.2f, 0.40f, 0.90f, 0.96f, 1.0f, unlit = true)
+                drawLitCube(camera.vpMatrix, ux, uy, uz, 1.0f, 16f, 16f, 0.2f, 0.75f, 0.98f, 1.0f, 0.9f, unlit = true)
+            }
+            "neptune" -> {
+                // Deep sapphire globe + icy Triton moon
+                val nx = camera.eyeX - 52f
+                val ny = camera.eyeY + 38f
+                val nz = camera.eyeZ - 50f
+                drawLitCube(camera.vpMatrix, nx, ny, nz, 8.4f, 8.4f, 8.4f, 0.25f, 0.18f, 0.42f, 0.98f, 1.0f, unlit = true)
+                drawLitCube(camera.vpMatrix, nx + 13f, ny + 6f, nz + 3f, 2.4f, 2.4f, 2.4f, 0f, 0.76f, 0.92f, 1.0f, 1.0f, unlit = true)
+            }
+            "end" -> {
                 // Violet End Void Star & Floating Ring
                 val rx = camera.eyeX - 48f
                 val ry = camera.eyeY + 42f
@@ -384,7 +437,7 @@ class VoxelRenderPipeline {
         }
 
         // 2. Primed Flashing TNT blocks
-        for (tnt in simulation.primedTnts.toList()) {
+        for (tnt in simulation.snapshotTnts()) {
             val flash = ((tnt.fuse * 10f).toInt() % 2 == 0)
             val swell = 1.0f + sin(tnt.fuse * 14f) * 0.08f
             drawLitCube(
@@ -395,18 +448,18 @@ class VoxelRenderPipeline {
         }
 
         // 3. Articulated Minecraft Mobs & Bosses (with authentic 16px textures, proportions & colors)
-        for (e in simulation.enemies.toList()) {
+        for (e in simulation.snapshotEnemies()) {
             MobModelRenderer.drawMob(e, simulation, mobDrawer)
         }
 
         // 4. Projectiles & Particles
-        for (p in simulation.projectiles.toList()) {
+        for (p in simulation.snapshotProjectiles()) {
             drawLitCube(
                 camera.vpMatrix, p.x, p.y, p.z, 0.30f, 0.16f, 0.45f, 0f,
                 Color.red(p.color) / 255f, Color.green(p.color) / 255f, Color.blue(p.color) / 255f, 1f, unlit = true
             )
         }
-        for (pt in simulation.particles.toList()) {
+        for (pt in simulation.snapshotParticles()) {
             val s = pt.size * (pt.life / pt.maxLife).coerceIn(0.2f, 1f)
             drawLitCube(
                 camera.vpMatrix, pt.x, pt.y, pt.z, s, s, s, 0f,

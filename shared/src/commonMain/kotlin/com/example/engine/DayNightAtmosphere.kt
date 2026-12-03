@@ -71,11 +71,14 @@ object DayNightAtmosphere {
         if (!planet.hasDayNight) {
             val stars = when (planet.id) {
                 "nether", "sun" -> 0.22f
+                "uranus", "neptune" -> 0.58f
                 else -> 0.96f
             }
             val glowStr = when (planet.id) {
                 "sun" -> 0.78f
                 "nether" -> 0.48f
+                "uranus" -> 0.40f
+                "neptune" -> 0.34f
                 "end" -> 0.36f
                 else -> 0.24f
             }
@@ -83,12 +86,16 @@ object DayNightAtmosphere {
                 "sun" -> Triple(1.06f, 0.96f, 0.80f)
                 "nether" -> Triple(1.02f, 0.86f, 0.82f)
                 "end" -> Triple(0.92f, 0.86f, 1.04f)
+                "uranus" -> Triple(0.84f, 1.00f, 1.04f)
+                "neptune" -> Triple(0.76f, 0.88f, 1.08f)
                 else -> Triple(0.96f, 0.98f, 1.04f)
             }
             val (sR, sG, sB) = when (planet.id) {
                 "sun" -> Triple(1.0f, 0.95f, 0.62f)
                 "end" -> Triple(0.82f, 0.38f, 1.0f)
                 "nether" -> Triple(1.0f, 0.42f, 0.14f)
+                "uranus" -> Triple(0.74f, 0.96f, 1.0f)
+                "neptune" -> Triple(0.80f, 0.90f, 1.0f)
                 else -> Triple(0.98f, 0.95f, 0.80f)
             }
             return AtmosphereState(
@@ -136,44 +143,53 @@ object DayNightAtmosphere {
         val twiRaw = (1f - (abs(sunSin) / 0.38f)).coerceIn(0f, 1f)
         val twiW = twiRaw * twiRaw * (3f - 2f * twiRaw)
 
-        val isMars = planet.id == "mars"
+        val isWarmWorld = planet.id in setOf("mars", "mercury", "venus", "jupiter", "saturn")
+        val isEarth = planet.id == "earth"
 
-        val nightTopR = if (isMars) 0.04f else 0.025f
-        val nightTopG = if (isMars) 0.025f else 0.045f
-        val nightTopB = if (isMars) 0.06f else 0.115f
+        val nightTopR = if (isEarth) 0.025f else 0.05f
+        val nightTopG = if (isEarth) 0.045f else 0.03f
+        val nightTopB = if (isEarth) 0.115f else 0.06f
 
-        val nightHorR = if (isMars) 0.13f else 0.07f
-        val nightHorG = if (isMars) 0.06f else 0.11f
-        val nightHorB = if (isMars) 0.09f else 0.23f
+        val nightHorR = if (isEarth) 0.07f else 0.14f
+        val nightHorG = if (isEarth) 0.11f else 0.07f
+        val nightHorB = if (isEarth) 0.23f else 0.09f
 
-        val nightFogR = if (isMars) 0.10f else 0.055f
-        val nightFogG = if (isMars) 0.05f else 0.09f
-        val nightFogB = if (isMars) 0.08f else 0.19f
+        val nightFogR = if (isEarth) 0.055f else 0.11f
+        val nightFogG = if (isEarth) 0.09f else 0.06f
+        val nightFogB = if (isEarth) 0.19f else 0.08f
 
-        val nightAmbR = if (isMars) 0.28f else 0.27f
-        val nightAmbG = if (isMars) 0.23f else 0.34f
-        val nightAmbB = if (isMars) 0.32f else 0.54f
+        val nightAmbR = if (isEarth) 0.27f else 0.32f
+        val nightAmbG = if (isEarth) 0.34f else 0.26f
+        val nightAmbB = if (isEarth) 0.54f else 0.30f
 
         val isDawn = t < 0.25f || t > 0.75f
-        val twiTopR = if (isMars) 0.14f else 0.18f
-        val twiTopG = if (isMars) 0.06f else 0.15f
-        val twiTopB = if (isMars) 0.10f else 0.36f
+        val twiTopR = if (isWarmWorld) 0.16f else 0.18f
+        val twiTopG = if (isWarmWorld) 0.08f else 0.15f
+        val twiTopB = if (isWarmWorld) 0.09f else 0.36f
 
-        val twiHorR = if (isMars) 0.82f else if (isDawn) 0.98f else 0.96f
-        val twiHorG = if (isMars) 0.34f else if (isDawn) 0.56f else 0.42f
-        val twiHorB = if (isMars) 0.18f else if (isDawn) 0.38f else 0.24f
+        val twiHorR = if (isWarmWorld) 0.86f else if (isDawn) 0.98f else 0.96f
+        val twiHorG = if (isWarmWorld) 0.42f else if (isDawn) 0.56f else 0.42f
+        val twiHorB = if (isWarmWorld) 0.18f else if (isDawn) 0.38f else 0.24f
 
-        val twiFogR = if (isMars) 0.65f else 0.86f
-        val twiFogG = if (isMars) 0.28f else 0.48f
-        val twiFogB = if (isMars) 0.18f else 0.36f
+        val twiFogR = if (isWarmWorld) 0.68f else 0.86f
+        val twiFogG = if (isWarmWorld) 0.34f else 0.48f
+        val twiFogB = if (isWarmWorld) 0.18f else 0.36f
 
-        val twiAmbR = if (isMars) 0.88f else 0.94f
-        val twiAmbG = if (isMars) 0.58f else 0.72f
-        val twiAmbB = if (isMars) 0.44f else 0.58f
+        val twiAmbR = if (isWarmWorld) 0.90f else 0.94f
+        val twiAmbG = if (isWarmWorld) 0.64f else 0.72f
+        val twiAmbB = if (isWarmWorld) 0.46f else 0.58f
 
         val dayAmbR = 1.0f
-        val dayAmbG = if (isMars) 0.90f else 0.99f
-        val dayAmbB = if (isMars) 0.80f else 0.96f
+        val dayAmbG = when (planet.id) {
+            "venus", "saturn" -> 0.96f
+            "mars", "jupiter" -> 0.90f
+            else -> 0.99f
+        }
+        val dayAmbB = when (planet.id) {
+            "mars", "jupiter", "venus" -> 0.78f
+            "saturn" -> 0.84f
+            else -> 0.96f
+        }
 
         val dnTopR = lerp(nightTopR, baseTopR, dayW)
         val dnTopG = lerp(nightTopG, baseTopG, dayW)
@@ -207,7 +223,11 @@ object DayNightAtmosphere {
         val ambG = lerp(dnAmbG, twiAmbG, twiW * 0.72f)
         val ambB = lerp(dnAmbB, twiAmbB, twiW * 0.72f)
 
-        val starAlpha = (1f - smoothstep(-0.18f, 0.24f, sunSin)).coerceIn(0f, 1f)
+        val starAlpha = if (planet.id == "mercury") {
+            0.85f
+        } else {
+            (1f - smoothstep(-0.18f, 0.24f, sunSin)).coerceIn(0f, 1f)
+        }
 
         val rawLx = if (sunSin >= -0.05f) sunCos else -sunCos
         val rawLy = if (sunSin >= -0.05f) sunSin.coerceAtLeast(0.16f) else (-sunSin).coerceAtLeast(0.22f)

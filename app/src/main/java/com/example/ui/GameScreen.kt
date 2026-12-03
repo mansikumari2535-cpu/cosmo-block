@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -84,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.ItemCategory
+import com.example.data.themeAccent
 import com.example.engine.CosmoGLView
 import com.example.ui.theme.CosmoCyan
 import com.example.ui.theme.CosmoViolet
@@ -124,6 +126,7 @@ fun GameScreen(viewModel: CosmoViewModel) {
     val furnaceTrigger by viewModel.openFurnaceTrigger.collectAsStateWithLifecycle()
     val spaceMapTrigger by viewModel.openSpaceMapTrigger.collectAsStateWithLifecycle()
     val upgradeForgeTrigger by viewModel.openUpgradeForgeTrigger.collectAsStateWithLifecycle()
+    val isLoadingWorld by viewModel.isLoadingWorld.collectAsStateWithLifecycle()
 
     var activeModal by remember { mutableStateOf(ActiveModal.NONE) }
     var sprintActive by remember { mutableStateOf(viewModel.simulation.sprintMode) }
@@ -702,6 +705,38 @@ fun GameScreen(viewModel: CosmoViewModel) {
                                     viewModel.simulation.jumpPressed = false
                                 }
                             }
+                    )
+                }
+            }
+        }
+
+        if (isLoadingWorld) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(SpaceVoid.copy(alpha = 0.88f))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                        }
+                    }
+                    .testTag("world_loading_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = activePlanet.themeAccent)
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "WARPING TO ${activePlanet.name.uppercase()}...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = activePlanet.themeAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Streaming terrain chunks & planetary entities",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
                     )
                 }
             }

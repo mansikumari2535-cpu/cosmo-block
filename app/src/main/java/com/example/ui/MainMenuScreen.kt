@@ -59,6 +59,7 @@ import com.example.R
 import com.example.data.CommanderProfile
 import com.example.data.GameCatalog
 import com.example.data.GameMode
+import com.example.data.themeAccent
 import com.example.ui.theme.CosmoCyan
 import com.example.ui.theme.CosmoViolet
 import com.example.ui.theme.EmeraldBio
@@ -73,7 +74,7 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun MainMenuScreen(
     profile: CommanderProfile,
-    onPlay: (GameMode) -> Unit,
+    onPlay: (GameMode, String?) -> Unit,
     onToggleMusic: () -> Unit,
     onToggleSfx: () -> Unit,
     onLogout: () -> Unit
@@ -289,7 +290,7 @@ fun MainMenuScreen(
 
             // Primary Play CTA
             Button(
-                onClick = { onPlay(selectedMode) },
+                onClick = { onPlay(selectedMode, null) },
                 modifier = Modifier
                     .widthIn(max = 620.dp)
                     .fillMaxWidth()
@@ -333,10 +334,11 @@ fun MainMenuScreen(
     if (showSolarSystemPreview) {
         PlanetMapModal(
             profile = profile,
+            isCreativeOverride = (selectedMode == GameMode.CREATIVE),
             onSelectPlanet = { planetId ->
                 showSolarSystemPreview = false
                 if (selectedMode == GameMode.CREATIVE || planetId in profile.unlockedPlanets) {
-                    onPlay(selectedMode)
+                    onPlay(selectedMode, planetId)
                 }
             },
             onDismiss = { showSolarSystemPreview = false }

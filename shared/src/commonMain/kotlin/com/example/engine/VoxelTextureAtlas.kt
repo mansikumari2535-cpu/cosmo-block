@@ -9,11 +9,11 @@ import com.example.data.BlockType
 
 object VoxelTextureAtlas {
     const val ATLAS_WIDTH = 128
-    const val ATLAS_HEIGHT = 64
+    const val ATLAS_HEIGHT = 128
     const val TILE_SIZE = 16
     const val TILES_PER_ROW = 8
-    const val TILES_PER_COL = 4
-    const val TOTAL_TILES = 32
+    const val TILES_PER_COL = 8
+    const val TOTAL_TILES = 64
 
     enum class BlockFace { TOP, BOTTOM, NORTH, SOUTH, WEST, EAST }
 
@@ -80,11 +80,27 @@ object VoxelTextureAtlas {
             BlockType.SOLAR_CORE -> 26
             BlockType.TROPHY_BLOCK -> 28
             BlockType.REDSTONE_WIRE -> 24
-            BlockType.REDSTONE_LAMP -> 30
+            BlockType.REDSTONE_WIRE_ON -> 24
+            BlockType.REDSTONE_LAMP -> 29
+            BlockType.REDSTONE_LAMP_ON -> 30
             BlockType.REDSTONE_TORCH -> 30
             BlockType.LEVER_OFF, BlockType.LEVER_ON -> 29
-            BlockType.PISTON, BlockType.STICKY_PISTON -> 29
+            BlockType.PISTON, BlockType.STICKY_PISTON, BlockType.PISTON_EXTENDED, BlockType.PISTON_HEAD -> 29
             BlockType.DISPENSER -> 31
+            BlockType.UPGRADE_FORGE -> 28
+            BlockType.MERCURY_BASALT -> 32
+            BlockType.SUNFIRE_QUARTZ -> 33
+            BlockType.VENUS_BASALT -> 34
+            BlockType.SULFUR_ORE -> 35
+            BlockType.ACID_CLOUDSTONE -> 36
+            BlockType.JUPITER_STORMSTONE -> 37
+            BlockType.METALLIC_HYDROGEN -> 38
+            BlockType.SATURN_GOLDSTONE -> 39
+            BlockType.RING_ICE -> 40
+            BlockType.URANUS_ICE -> 41
+            BlockType.METHANE_CRYSTAL -> 42
+            BlockType.NEPTUNE_SLATE -> 43
+            BlockType.TRIDENTITE_ORE -> 44
             BlockType.AIR -> 0
         }.coerceIn(0, TOTAL_TILES - 1)
     }
@@ -146,8 +162,6 @@ object VoxelTextureAtlas {
     }
 
     private fun sampleTilePixel(tileId: Int, x: Int, y: Int): Int {
-        val nx = x.toFloat() / 15f
-        val ny = y.toFloat() / 15f
         val edge = x == 0 || x == 15 || y == 0 || y == 15
         val shadow = if (y == 15) 0.82f else if (y == 0) 1.12f else 1.0f
 
@@ -184,6 +198,19 @@ object VoxelTextureAtlas {
             29 -> if (x in 2..13 && y in 2..13) 0xFF6B4727.toInt() else 0xFFC79B68.toInt() // Side panel
             30 -> if (x in 5..10 && y in 5..10) 0xFFFF6A00.toInt() else 0xFF555555.toInt() // Furnace / Torch / Glowstone
             31 -> if (edge) 0xCCFFFFFF.toInt() else 0x44CBEFFF.toInt() // Glass
+            32 -> if ((x * 3 + y * 5) % 7 == 0) 0xFF3B3538.toInt() else 0xFF5C5258.toInt() // Mercury Basalt
+            33 -> if ((x + y) % 4 == 0) 0xFFFF9E00.toInt() else 0xFF5C5258.toInt() // Sunfire Quartz
+            34 -> if ((x * 2 + y * 3) % 6 == 0) 0xFF7C4D1E.toInt() else 0xFF9A6628.toInt() // Venus Basalt
+            35 -> if ((x + y) % 4 == 0) 0xFFFACC15.toInt() else 0xFF7C4D1E.toInt() // Sulfur Ore
+            36 -> if (y % 4 == 0) 0xFFFDE047.toInt() else 0xFFEAB308.toInt() // Acid Cloudstone
+            37 -> if (y % 3 == 0) 0xFFC2410C.toInt() else 0xFFD97706.toInt() // Jupiter Stormstone
+            38 -> if ((x + y) % 4 == 0) 0xFF38BDF8.toInt() else 0xFF9A3412.toInt() // Metallic Hydrogen
+            39 -> if (y % 4 == 0) 0xFFE6C27A.toInt() else 0xFFD4A359.toInt() // Saturn Goldstone
+            40 -> if (edge) 0xDDFFFFFF.toInt() else 0xAAE0F2FE.toInt() // Ring Ice
+            41 -> if ((x + y) % 5 == 0) 0xFF67E8F9.toInt() else 0xFF22D3EE.toInt() // Uranus Ice
+            42 -> if ((x + y) % 4 == 0) 0xFFA5F3FC.toInt() else 0xFF0E7490.toInt() // Methane Crystal
+            43 -> if ((x * 3 + y) % 6 == 0) 0xFF1E3A8A.toInt() else 0xFF1D4ED8.toInt() // Neptune Slate
+            44 -> if ((x + y) % 4 == 0) 0xFF00F5D4.toInt() else 0xFF1E3A8A.toInt() // Tridentite Ore
             else -> 0xFF866043.toInt()
         }
 

@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class AppScreen {
@@ -99,6 +101,16 @@ class CosmoViewModel(
     private val _openUpgradeForgeTrigger = MutableStateFlow(false)
     val openUpgradeForgeTrigger: StateFlow<Boolean> = _openUpgradeForgeTrigger.asStateFlow()
 
+    private val _isLoadingWorld = MutableStateFlow(true)
+    val isLoadingWorld: StateFlow<Boolean> = _isLoadingWorld.asStateFlow()
+
+    @Volatile
+    private var launchTargetPlanetId: String? = null
+
+    @Volatile
+    private var launchModeOverride: GameMode? = null
+
+    private val worldLoadMutex = Mutex()
     private var initialWorld = PlanetWorld(GameCatalog.getPlanet("earth"), 133742L)
     private var worldDirty = false
     private var profileDirty = false
@@ -210,11 +222,32 @@ class CosmoViewModel(
 
     init {
         viewModelScope.launch {
-            val ensured = repository.ensureProfileExists(accountId, username)
-            ensured.onSuccess { p ->
-                _profile.value = p
-                applyProfileToSimulation(p)
-                loadPlanetWorld(p.activePlanetId)
+            _isLoadingWorld.value = true
+            try {
+                val ensured = repository.ensureProfileExists(accountId, username)
+                ensured.onSuccess { loaded ->
+                    val modeOverride = launchModeOverride
+                    val resolvedPlanetId = launchTargetPlanetId ?: loaded.activePlanetId.ifBlank { "earth" }
+                    val resolvedMode = modeOverride?.name ?: loaded.gameMode
+                    val resolvedUnlocked = if (modeOverride == GameMode.CREATIVE) {
+                        GameCatalog.planets.map { it.id }
+                    } else {
+                        loaded.unlockedPlanets.ifEmpty { listOf("earth") }
+                    }
+                    val effective = loaded.copy(
+                        gameMode = resolvedMode,
+                        activePlanetId = resolvedPlanetId,
+                        unlockedPlanets = resolvedUnlocked
+                    )
+                    if (effective != loaded) {
+                        profileDirty = true
+                    }
+                    _profile.value = effective
+                    applyProfileToSimulation(effective)
+                    loadPlanetWorld(resolvedPlanetId)
+                }
+            } finally {
+                _isLoadingWorld.value = false
             }
         }
 
@@ -258,8 +291,13 @@ class CosmoViewModel(
         _hud.value = snapshot
     }
 
-    fun startPlay(mode: GameMode) {
+    fun startPlay(mode: GameMode, targetPlanetId: String? = null) {
         val current = _profile.value
+        val resolvedPlanetId = targetPlanetId?.takeIf { id -> GameCatalog.planets.any { it.id == id } }
+            ?: current.activePlanetId.ifBlank { "earth" }
+        launchTargetPlanetId = resolvedPlanetId
+        launchModeOverride = mode
+
         val updatedUnlocked = if (mode == GameMode.CREATIVE) {
             GameCatalog.planets.map { it.id }
         } else {
@@ -267,8 +305,10 @@ class CosmoViewModel(
         }
         val next = current.copy(
             gameMode = mode.name,
+            activePlanetId = resolvedPlanetId,
             unlockedPlanets = updatedUnlocked
         )
+        val needWorldSwitch = resolvedPlanetId != simulation.world.planet.id || _isLoadingWorld.value
         _profile.value = next
         applyProfileToSimulation(next)
         simulation.flyMode = (mode == GameMode.CREATIVE)
@@ -276,10 +316,26 @@ class CosmoViewModel(
         audio.setSettings(next.musicEnabled, next.sfxEnabled)
         audio.startAmbientMusic()
         profileDirty = true
-        saveProfileNow()
+
+        viewModelScope.launch {
+            if (needWorldSwitch) {
+                _isLoadingWorld.value = true
+                try {
+                    flushPendingSaves()
+                    loadPlanetWorld(resolvedPlanetId)
+                    flushPendingSaves()
+                } finally {
+                    _isLoadingWorld.value = false
+                }
+            } else {
+                flushPendingSaves()
+            }
+        }
     }
 
     fun returnToMainMenu() {
+        launchTargetPlanetId = null
+        launchModeOverride = null
         flushPendingSavesAsync()
         audio.stopAmbientMusic()
         _screen.value = AppScreen.MAIN_MENU
@@ -318,7 +374,7 @@ class CosmoViewModel(
 
         simulation.heldItemId = item.id
         simulation.heldItemCategory = item.category
-        simulation.heldItemColor = item.color.toArgb()
+        simulation.heldItemColor = item.colorArgb
         simulation.selectedBlock = item.blockType
 
         if (item.category == ItemCategory.TOOL || item.category == ItemCategory.WEAPON) {
@@ -571,8 +627,8 @@ class CosmoViewModel(
         val resultItem = GameCatalog.getItem(recipe.resultItemId)
         val unlocked = p.unlockedPlanets.toMutableSet()
         when (recipe.unlockPlanetUnlockId) {
-            "nether_moon" -> unlocked.addAll(listOf("nether", "moon", "mars"))
-            "end_outer" -> unlocked.add("end")
+            "nether_moon" -> unlocked.addAll(listOf("nether", "moon", "mercury", "venus", "mars"))
+            "end_outer" -> unlocked.addAll(listOf("jupiter", "saturn", "uranus", "neptune", "end"))
             "sun" -> unlocked.add("sun")
         }
 
@@ -915,20 +971,26 @@ class CosmoViewModel(
             return
         }
         val suitTier = GameCatalog.getItem(p.equippedSuitId)?.suitTier ?: 0
-        if (!isCreative && planetId == "sun" && suitTier < 5) {
-            showToast("Starforged Ender Suit is required to land on The Sun!")
+        if (!isCreative && planetId == "sun" && suitTier < 3) {
+            showToast("Netherite or Starforged Suit (Tier 3+) is required to land on The Sun!")
             return
         }
 
+        launchTargetPlanetId = planetId
         viewModelScope.launch {
-            flushPendingSaves()
-            audio.playRocketLaunch()
-            val updated = p.copy(activePlanetId = planetId)
-            _profile.value = updated
-            profileDirty = true
-            saveProfileNow()
-            loadPlanetWorld(planetId)
-            showToast("Entered ${target.name}!")
+            _isLoadingWorld.value = true
+            try {
+                flushPendingSaves()
+                audio.playRocketLaunch()
+                val updated = _profile.value.copy(activePlanetId = planetId)
+                _profile.value = updated
+                profileDirty = true
+                loadPlanetWorld(planetId)
+                flushPendingSaves()
+                showToast("Entered ${target.name}!")
+            } finally {
+                _isLoadingWorld.value = false
+            }
         }
     }
 
@@ -1073,13 +1135,13 @@ class CosmoViewModel(
         simulation.maxOxygen = p.effectiveMaxOxygen()
         simulation.armorPoints = p.totalArmorPoints()
         simulation.suitTier = suit?.suitTier ?: 0
-        simulation.suitColor = suit?.color?.toArgb() ?: 0xFF38BDF8.toInt()
+        simulation.suitColor = suit?.colorArgb ?: 0xFF38BDF8.toInt()
         simulation.moveSpeedBonusMultiplier = 1f + p.suitUpgradeLevel.coerceIn(0, CommanderProfile.MAX_UPGRADE_LEVEL) * 0.08f
         simulation.thirdPersonCamera = p.thirdPersonCamera
         syncHeldItemToSimulation(p, _selectedHotbarIndex.value)
     }
 
-    private suspend fun loadPlanetWorld(planetId: String) {
+    private suspend fun loadPlanetWorld(planetId: String) = worldLoadMutex.withLock {
         val planet = GameCatalog.getPlanet(planetId)
         val deltaResult = repository.loadPlanetDelta(accountId, planetId)
         val delta = deltaResult.getOrNull()

@@ -74,7 +74,7 @@ object ChunkMesher {
                         val face = VoxelTextureAtlas.BlockFace.entries[faceIdx]
                         val uv = VoxelTextureAtlas.getUVBounds(VoxelTextureAtlas.getTileId(block, face))
 
-                        val faceVerts = getFaceVertices(cx.toFloat(), wy.toFloat(), cz.toFloat(), faceIdx)
+                        val faceVerts = getFaceVertices(wx.toFloat(), wy.toFloat(), wz.toFloat(), faceIdx)
                         val idxBase = vCountRef.toShort()
 
                         for (i in 0 until 4) {

@@ -15,7 +15,8 @@ import com.example.data.GameCatalog
 import com.example.data.GameItem
 import com.example.data.ItemCategory
 import com.example.data.ToolType
-import com.example.engine.VoxelTextureAtlas
+import com.example.data.color
+import com.example.engine.VoxelTextureAtlasAndroid
 import java.util.concurrent.ConcurrentHashMap
 
 private object ItemIconCache {
@@ -25,8 +26,9 @@ private object ItemIconCache {
         if (itemId.isBlank()) return null
         cache[itemId]?.let { return it }
         val item = GameCatalog.getItem(itemId) ?: return null
-        val bmp = if (item.blockType != null) {
-            VoxelTextureAtlas.createBlockPreviewBitmap(item.blockType)
+        val bt = item.blockType
+        val bmp = if (bt != null) {
+            VoxelTextureAtlasAndroid.createBlockPreviewBitmap(bt)
         } else {
             paintPixelItem(item)
         }

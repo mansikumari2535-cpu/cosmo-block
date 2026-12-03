@@ -9,6 +9,7 @@ import com.example.colorRed
 object MobTextureAtlas {
     const val ATLAS_SIZE = 256
     const val TILE_SIZE = 32
+    const val MAX_TILE_ID = 39
 
     data class TileRect(val u0: Float, val v0: Float, val u1: Float, val v1: Float) {
         val uSize: Float get() = u1 - u0
@@ -16,8 +17,9 @@ object MobTextureAtlas {
     }
 
     fun tileRect(tileIndex: Int): TileRect {
-        val col = tileIndex % 8
-        val row = tileIndex / 8
+        val clamped = tileIndex.coerceIn(0, MAX_TILE_ID)
+        val col = clamped % 8
+        val row = clamped / 8
         val u0 = (col * TILE_SIZE).toFloat() / ATLAS_SIZE
         val v0 = (row * TILE_SIZE).toFloat() / ATLAS_SIZE
         val u1 = ((col + 1) * TILE_SIZE).toFloat() / ATLAS_SIZE
@@ -28,7 +30,7 @@ object MobTextureAtlas {
 
     fun buildMobAtlasArgbPixels(): IntArray {
         val pixels = IntArray(ATLAS_SIZE * ATLAS_SIZE) { 0x00000000 }
-        for (tileId in 0 until 32) {
+        for (tileId in 0..MAX_TILE_ID) {
             val col = tileId % 8
             val row = tileId / 8
             val startX = col * TILE_SIZE
@@ -59,18 +61,100 @@ object MobTextureAtlas {
     }
 
     private fun sampleMobPixel(tileId: Int, x: Int, y: Int): Int {
-        val edge = x == 0 || x == 31 || y == 0 || y == 31
-        val baseArgb = when (tileId) {
-            0 -> if (edge) 0xFF2A4365.toInt() else 0xFF4A5568.toInt() // Steve body/skin
-            1 -> if (x in 10..21 && y in 8..15) 0xFF1A202C.toInt() else 0xFFE2E8F0.toInt() // Steve face
-            2 -> if (edge) 0xFF1A202C.toInt() else 0xFF2D3748.toInt() // Steve hair/pants
-            3 -> if (edge) 0xFF742A2A.toInt() else 0xFF9B2C2C.toInt() // Zombie
-            4 -> if (edge) 0xFF22543D.toInt() else 0xFF276749.toInt() // Creeper
-            5 -> if (edge) 0xFF1A202C.toInt() else 0xFF2D3748.toInt() // Enderman
-            6 -> if (edge) 0xFF10B981.toInt() else 0xFF059669.toInt() // Warden / Verity
-            7 -> if (edge) 0xFF7C3AED.toInt() else 0xFF9333EA.toInt() // Ender Dragon / Pokemon
-            else -> if ((x + y) % 5 == 0) 0xFFCBD5E1.toInt() else 0xFF64748B.toInt()
+        // 8x8 coarse pixel grid scaled 4x to 32x32 for crisp classic Minecraft proportions
+        val px = x / 4
+        val py = y / 4
+        val noise = ((px * 31 + py * 17 + tileId * 13) % 5) - 2
+        fun shade(c: Int, delta: Int): Int {
+            val r = (colorRed(c) + delta * 6).coerceIn(0, 255)
+            val g = (colorGreen(c) + delta * 6).coerceIn(0, 255)
+            val b = (colorBlue(c) + delta * 6).coerceIn(0, 255)
+            return argbColor(255, r, g, b)
         }
-        return baseArgb
+
+        return when (tileId) {
+            0 -> shade(0xFF00AFAF.toInt(), noise) // Steve classic cyan shirt
+            1 -> when {
+                py <= 1 -> shade(0xFF3E2723.toInt(), noise) // Steve dark brown hair
+                py == 3 && (px == 1 || px == 2) -> if (px == 1) 0xFFFFFFFF.toInt() else 0xFF4F46E5.toInt()
+                py == 3 && (px == 5 || px == 6) -> if (px == 6) 0xFFFFFFFF.toInt() else 0xFF4F46E5.toInt()
+                py == 4 && px in 3..4 -> 0xFFAA7E58.toInt() // Nose
+                py == 6 && px in 2..5 -> 0xFF6D4C41.toInt() // Smile
+                else -> shade(0xFFE0B490.toInt(), noise)
+            }
+            2 -> if (py == 3 && (px == 1 || px == 2 || px == 5 || px == 6)) 0xFFEF4444.toInt()
+                 else shade(0xFF2B2323.toInt(), noise) // Spider eyes / Steve jeans
+            3 -> if (py == 3 && (px == 1 || px == 2 || px == 5 || px == 6)) 0xFF1B3A1E.toInt()
+                 else shade(0xFF4C8E4B.toInt(), noise) // Classic Minecraft Zombie green
+            4 -> {
+                // Iconic Minecraft Creeper face in center
+                val eyeL = (px in 1..2 && py in 2..3)
+                val eyeR = (px in 5..6 && py in 2..3)
+                val nose = (px in 3..4 && py in 4..5)
+                val mouth = (px in 2..5 && py == 5) || ((px == 2 || px == 5) && py == 6)
+                if (eyeL || eyeR || nose || mouth) 0xFF111811.toInt()
+                else shade(0xFF3BA843.toInt(), noise)
+            }
+            5 -> if (py == 3 && (px == 1 || px == 2 || px == 5 || px == 6)) 0xFFFF3DF0.toInt()
+                 else shade(0xFF16131C.toInt(), noise) // Wither Imp / Enderman violet eyes
+            6 -> {
+                // Verity Warden Deep Dark Sculk + glowing cyan core
+                val sonicEyes = py == 2 && (px == 1 || px == 6)
+                val ribCore = px in 2..5 && py in 4..6 && (px + py) % 2 == 0
+                when {
+                    sonicEyes || ribCore -> 0xFF00F5D4.toInt()
+                    py <= 1 && (px == 0 || px == 7) -> 0xFF00B4D8.toInt()
+                    else -> shade(0xFF0D2B36.toInt(), noise)
+                }
+            }
+            7 -> if (py == 3 && (px == 2 || px == 5)) 0xFFE0AAFF.toInt()
+                 else shade(0xFF5A189A.toInt(), noise) // Ender Pokemon crystal sheen
+            8 -> {
+                // Skeleton classic skull
+                val eyes = py == 3 && (px in 1..2 || px in 5..6)
+                val mouth = py == 5 && px in 2..5
+                if (eyes) 0xFF1F2937.toInt() else if (mouth) 0xFF4B5563.toInt() else shade(0xFFDCDCDC.toInt(), noise)
+            }
+            9 -> when {
+                py == 3 && (px == 1 || px == 6) -> 0xFF1F2937.toInt()
+                py in 4..5 && px in 2..5 -> 0xFFE87A82.toInt() // Snout
+                else -> shade(0xFFF49CA3.toInt(), noise)
+            }
+            10 -> when {
+                py == 3 && (px == 1 || px == 6) -> 0xFF111827.toInt()
+                py >= 5 && px in 2..5 -> 0xFFCFBFBE.toInt()
+                (px + py * 2) % 7 == 0 -> 0xFFE5E7EB.toInt() // Cow white patches
+                else -> shade(0xFF4B382A.toInt(), noise)
+            }
+            11 -> if (py in 2..5 && px in 2..5) shade(0xFFDABEA5.toInt(), noise)
+                  else shade(0xFFF3F4F6.toInt(), noise) // Sheep
+            12 -> when {
+                py == 3 && (px == 2 || px == 5) -> 0xFF111827.toInt()
+                py == 4 && px in 3..4 -> 0xFFF59E0B.toInt() // Beak
+                py == 5 && px in 3..4 -> 0xFFEF4444.toInt() // Wattle
+                else -> shade(0xFFFFFFFF.toInt(), noise)
+            }
+            13 -> if (py == 3 && (px == 1 || px == 6)) 0xFFFEF08A.toInt() else shade(0xFFFF8C00.toInt(), noise) // Blaze
+            14 -> if (py in 4..5 && px in 1..6) 0xFFFF5E00.toInt() else shade(0xFF5A160C.toInt(), noise) // Magma Brute
+            15 -> if (py in 2..4 && px in 1..6) 0xFF38BDF8.toInt() else shade(0xFF94A3B8.toInt(), noise) // Lunar Drone
+            16 -> if (py == 3 && (px == 2 || px == 5)) 0xFF38BDF8.toInt() else shade(0xFF64748B.toInt(), noise) // Crater Golem
+            17 -> if (py == 3 && (px == 1 || px == 2 || px == 5 || px == 6)) 0xFFEF4444.toInt() else shade(0xFF9A3412.toInt(), noise) // Martian Scorpion
+            18 -> if (py == 3 && px in 2..5) 0xFFFDBA74.toInt() else shade(0xFFC2410C.toInt(), noise) // Dust Raider
+            19 -> if (py == 3 && (px == 2 || px == 5)) 0xFFFFFFFF.toInt() else shade(0xFFF59E0B.toInt(), noise) // Solar Seraph
+            20 -> if (py == 3 && px in 2..5) 0xFFFEF08A.toInt() else shade(0xFFDC2626.toInt(), noise) // Plasma Wraith
+            21 -> if (py == 3 && (px == 2 || px == 5)) 0xFFFFEA00.toInt() else shade(0xFF78350F.toInt(), noise) // Solar Scarab (Mercury)
+            22 -> if (py in 2..3 && px in 2..5) 0xFFFF9E00.toInt() else shade(0xFF4A3728.toInt(), noise) // Scorch Golem (Mercury)
+            23 -> if (py == 3 && (px == 1 || px == 6)) 0xFFFEF08A.toInt() else shade(0xFFCA8A04.toInt(), noise) // Sulfur Wraith (Venus)
+            24 -> if (py in 3..4 && px in 1..6) 0xFFEAB308.toInt() else shade(0xFF713F12.toInt(), noise) // Acid Crawler (Venus)
+            25 -> if (py == 3 && (px == 1 || px == 6)) 0xFFFDBA74.toInt() else shade(0xFF9A3412.toInt(), noise) // Storm Leviathan (Jupiter)
+            26 -> if (py in 2..5 && px in 2..5) 0xFF38BDF8.toInt() else shade(0xFFEA580C.toInt(), noise) // Gale Spark (Jupiter)
+            27 -> if (py == 3 && (px == 2 || px == 5)) 0xFFBAE6FD.toInt() else shade(0xFFD4A359.toInt(), noise) // Ring Sentinel (Saturn)
+            28 -> if (py == 3 && px in 2..5) 0xFFFFFFFF.toInt() else shade(0xFF0284C7.toInt(), noise) // Cryo Wraith (Saturn)
+            29 -> if (py == 3 && (px == 1 || px == 6)) 0xFFCFFAFE.toInt() else shade(0xFF0891B2.toInt(), noise) // Frost Shade (Uranus)
+            30 -> if (py in 3..4 && px in 2..5) 0xFF67E8F9.toInt() else shade(0xFF155E75.toInt(), noise) // Glacier Stalker (Uranus)
+            31 -> if (py == 3 && (px == 2 || px == 5)) 0xFF00F5D4.toInt() else shade(0xFF1E3A8A.toInt(), noise) // Abyssal Drifter (Neptune)
+            32 -> if (py in 2..4 && px in 2..5) 0xFF00F5D4.toInt() else shade(0xFF1D4ED8.toInt(), noise) // Trident Guard (Neptune)
+            else -> shade(0xFF64748B.toInt(), noise)
+        }
     }
 }

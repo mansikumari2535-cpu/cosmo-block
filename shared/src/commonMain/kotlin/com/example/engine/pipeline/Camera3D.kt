@@ -1,20 +1,23 @@
 package com.example.engine.pipeline
 
+import com.example.engine.GameSimulation
+import com.example.engine.PlanetWorld
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 object Matrix4Math {
     fun setIdentityM(m: FloatArray, rmOffset: Int) {
-        for (i in 0 until 16) m.indices
         m[rmOffset + 0] = 1f; m[rmOffset + 1] = 0f; m[rmOffset + 2] = 0f; m[rmOffset + 3] = 0f
         m[rmOffset + 4] = 0f; m[rmOffset + 5] = 1f; m[rmOffset + 6] = 0f; m[rmOffset + 7] = 0f
         m[rmOffset + 8] = 0f; m[rmOffset + 9] = 0f; m[rmOffset + 10] = 1f; m[rmOffset + 11] = 0f
         m[rmOffset + 12] = 0f; m[rmOffset + 13] = 0f; m[rmOffset + 14] = 0f; m[rmOffset + 15] = 1f
     }
 
-    fun perspectiveM(m: FloatArray, offset: Int, fy: Float, aspect: Float, zNear: Float, zFar: Float) {
-        val f = (1.0 / kotlin.math.tan(fy * (kotlin.math.PI / 360.0))).toFloat()
+    fun perspectiveM(m: FloatArray, offset: Int, fovyDeg: Float, aspect: Float, zNear: Float, zFar: Float) {
+        val f = (1.0 / kotlin.math.tan(fovyDeg * (PI / 360.0))).toFloat()
         setIdentityM(m, offset)
         m[offset + 0] = f / aspect
         m[offset + 5] = f
@@ -33,13 +36,13 @@ object Matrix4Math {
         var fx = centerX - eyeX
         var fy = centerY - eyeY
         var fz = centerZ - eyeZ
-        val rlf = 1f / sqrt(fx * fx + fy * fy + fz * fz)
+        val rlf = 1f / sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(0.0001f)
         fx *= rlf; fy *= rlf; fz *= rlf
 
         var sx = fy * upZ - fz * upY
         var sy = fz * upX - fx * upZ
         var sz = fx * upY - fy * upX
-        val rls = 1f / sqrt(sx * sx + sy * sy + sz * sz)
+        val rls = 1f / sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(0.0001f)
         sx *= rls; sy *= rls; sz *= rls
 
         val ux = sy * fz - sz * fy
@@ -77,16 +80,17 @@ object Matrix4Math {
 }
 
 class Camera3D {
-    var x: Float = 8f
-    var y: Float = 68f
-    var z: Float = 8f
+    var x: Float = 0.5f
+    var y: Float = 40.62f
+    var z: Float = 0.5f
 
     val eyeX: Float get() = x
     val eyeY: Float get() = y
     val eyeZ: Float get() = z
 
-    var pitch: Float = 15f
+    var pitch: Float = 0.12f
     var yaw: Float = 0f
+    var aspectRatio: Float = 1.6f
 
     val viewMatrix = FloatArray(16)
     val projectionMatrix = FloatArray(16)
@@ -95,15 +99,13 @@ class Camera3D {
     val projMatrix: FloatArray get() = projectionMatrix
 
     fun updateMatrices(aspect: Float) {
+        aspectRatio = aspect
         Matrix4Math.perspectiveM(projectionMatrix, 0, 70f, aspect, 0.1f, 500f)
 
-        val pitchRad = pitch * (kotlin.math.PI / 180.0).toFloat()
-        val yawRad = yaw * (kotlin.math.PI / 180.0).toFloat()
-
-        val cosP = cos(pitchRad)
-        val sinP = sin(pitchRad)
-        val cosY = cos(yawRad)
-        val sinY = sin(yawRad)
+        val cosP = cos(pitch)
+        val sinP = sin(pitch)
+        val cosY = cos(yaw)
+        val sinY = sin(yaw)
 
         val dirX = sinY * cosP
         val dirY = -sinP
@@ -122,8 +124,45 @@ class Camera3D {
         updateMatrices(aspect)
     }
 
-    fun updateLook(simulation: Any, world: Any) {
-        updateMatrices(1.33f)
+    fun updateLook(simulation: GameSimulation, world: PlanetWorld) {
+        yaw = simulation.yaw
+        pitch = simulation.pitch
+
+        val headX = simulation.playerX
+        val headY = simulation.playerY + 1.62f
+        val headZ = simulation.playerZ
+
+        if (!simulation.thirdPersonCamera) {
+            x = headX
+            y = headY
+            z = headZ
+        } else {
+            val cosP = cos(pitch)
+            val sinP = sin(pitch)
+            val cosY = cos(yaw)
+            val sinY = sin(yaw)
+            val dirX = sinY * cosP
+            val dirY = -sinP
+            val dirZ = -cosY * cosP
+
+            var camDist = 3.8f
+            var d = 0.4f
+            while (d <= 3.8f) {
+                val tx = headX - dirX * d
+                val ty = headY - dirY * d
+                val tz = headZ - dirZ * d
+                if (world.getBlock(floor(tx).toInt(), floor(ty).toInt(), floor(tz).toInt()).solid) {
+                    camDist = (d - 0.35f).coerceAtLeast(0.5f)
+                    break
+                }
+                d += 0.25f
+            }
+            x = headX - dirX * camDist
+            y = headY - dirY * camDist
+            z = headZ - dirZ * camDist
+        }
+
+        updateMatrices(aspectRatio)
     }
 
     fun isChunkVisible(cx: Int, cz: Int): Boolean = true

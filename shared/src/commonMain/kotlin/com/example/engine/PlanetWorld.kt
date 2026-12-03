@@ -8,21 +8,30 @@ import com.example.floorDivInt
 import com.example.floorModInt
 import com.example.withPlatformLock
 import kotlin.math.abs
-import kotlin.math.min
 
 class PlanetWorld(
     val planet: PlanetDef,
     val seed: Long = 133742L,
-    val deltas: Map<String, Long> = emptyMap()
+    initialDeltas: Map<String, Long> = emptyMap()
 ) : ChunkMesher.WorldBlockAccess {
     companion object {
         const val CHUNK_SIZE = 16
-        const val ACTIVE_CHUNK_RADIUS = 6
+        const val CHUNK_HEIGHT = 128
+        const val ACTIVE_CHUNK_RADIUS = 5
         fun chunkKey(cx: Int, cz: Int): Long = (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
+        fun deltaKey(wx: Int, wy: Int, wz: Int): String = "${wx}_${wy}_${wz}"
+    }
+
+    val deltas: MutableMap<String, Long> = createPlatformConcurrentMap<String, Long>().apply {
+        putAll(initialDeltas)
     }
     private val chunkMap = createPlatformConcurrentMap<Long, ChunkData>()
     private val chunkMapLock = PlatformSyncLock()
     private val dirtyChunks = createPlatformConcurrentMap<Long, Boolean>()
+
+    init {
+        ensureChunksAround(0f, 0f, 1)
+    }
 
     fun isChunkDirty(cx: Int, cz: Int): Boolean = dirtyChunks[chunkKey(cx, cz)] ?: true
     fun clearChunkDirty(cx: Int, cz: Int) { dirtyChunks[chunkKey(cx, cz)] = false }
@@ -35,8 +44,6 @@ class PlanetWorld(
         val blocks: ByteArray = ByteArray(16 * 128 * 16),
         val light: ByteArray = ByteArray(16 * 128 * 16) { 15 }
     ) {
-        private val lock = PlatformSyncLock()
-
         fun getBlock(x: Int, y: Int, z: Int): Int {
             if (y !in 0 until 128) return 0
             val idx = (y * 16 + z) * 16 + x
@@ -58,11 +65,21 @@ class PlanetWorld(
         fun setLight(x: Int, y: Int, z: Int, l: Int) {
             if (y !in 0 until 128) return
             val idx = (y * 16 + z) * 16 + x
-            light[idx] = l.toByte()
+            light[idx] = l.coerceIn(0, 15).toByte()
         }
     }
 
-    fun chunkKey(cx: Int, cz: Int): Long = (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
+    fun chunkKey(cx: Int, cz: Int): Long = Companion.chunkKey(cx, cz)
+
+    fun ensureChunksAround(px: Float, pz: Float, radius: Int = ACTIVE_CHUNK_RADIUS) {
+        val pcx = floorDivInt(kotlin.math.floor(px).toInt(), CHUNK_SIZE)
+        val pcz = floorDivInt(kotlin.math.floor(pz).toInt(), CHUNK_SIZE)
+        for (cz in (pcz - radius)..(pcz + radius)) {
+            for (cx in (pcx - radius)..(pcx + radius)) {
+                getChunk(cx, cz, generateIfMissing = true)
+            }
+        }
+    }
 
     fun getChunk(cx: Int, cz: Int, generateIfMissing: Boolean = true): ChunkData? {
         val key = chunkKey(cx, cz)
@@ -72,100 +89,426 @@ class PlanetWorld(
         if (!generateIfMissing) return null
         val newChunk = generateChunk(cx, cz)
         withPlatformLock(chunkMapLock) {
+            chunkMap[key]?.let { return it }
             chunkMap[key] = newChunk
         }
         return newChunk
     }
 
+    fun getBiomeAt(wx: Int, wz: Int): BiomeType {
+        return when (planet.id) {
+            "earth" -> {
+                val moisture = VoxelNoise.value2D(wx * 0.007f, wz * 0.007f, seed + 404L)
+                val temp = VoxelNoise.value2D(wx * 0.006f, wz * 0.006f, seed + 808L)
+                when {
+                    temp < 0.25f -> BiomeType.SNOWY_TUNDRA
+                    temp > 0.76f && moisture < 0.45f -> BiomeType.DESERT
+                    moisture > 0.56f -> BiomeType.FOREST
+                    else -> BiomeType.PLAINS
+                }
+            }
+            "nether" -> BiomeType.NETHER_WASTES
+            "end" -> BiomeType.END_BARRENS
+            "moon" -> BiomeType.LUNAR_CRATERS
+            "mercury" -> BiomeType.MERCURY_BASALT_PLAINS
+            "venus" -> BiomeType.VENUS_SULFUR_SEAS
+            "mars" -> BiomeType.MARTIAN_CANYONS
+            "jupiter" -> BiomeType.JUPITER_RED_STORMS
+            "saturn" -> BiomeType.SATURN_RING_PLATEAUS
+            "uranus" -> BiomeType.URANUS_METHANE_GLACIERS
+            "neptune" -> BiomeType.NEPTUNE_AZURE_ABYSS
+            "sun" -> BiomeType.SOLAR_CORONA
+            else -> BiomeType.COSMIC
+        }
+    }
+
     private fun generateChunk(cx: Int, cz: Int): ChunkData {
         val chunk = ChunkData(cx, cz)
-        val startX = cx * 16
-        val startZ = cz * 16
+        val startX = cx * CHUNK_SIZE
+        val startZ = cz * CHUNK_SIZE
 
-        for (x in 0 until 16) {
+        for (x in 0 until CHUNK_SIZE) {
             val wx = startX + x
-            for (z in 0 until 16) {
+            for (z in 0 until CHUNK_SIZE) {
                 val wz = startZ + z
-                val height = computeColumnHeight(wx, wz)
+                val biome = getBiomeAt(wx, wz)
+                val height = computeColumnHeight(wx, wz, biome)
 
-                for (y in 0 until 128) {
-                    when {
-                        y == 0 -> chunk.setBlock(x, y, z, BlockType.BEDROCK.id)
-                        y < height - 3 -> chunk.setBlock(x, y, z, planet.baseBlock.id)
-                        y < height -> chunk.setBlock(x, y, z, planet.fillBlock.id)
-                        y == height -> {
-                            val surface = if (planet.id == "earth" && computeSnow(wx, wz)) BlockType.SNOW_GRASS else planet.surfaceBlock
-                            chunk.setBlock(x, y, z, surface.id)
+                for (y in 0 until CHUNK_HEIGHT) {
+                    val id = when {
+                        y == 0 -> BlockType.BEDROCK.id
+                        y <= height -> {
+                            val block = pickStrataBlock(wx, y, wz, height, biome)
+                            block.id
                         }
-                        y <= 62 && planet.id == "earth" -> chunk.setBlock(x, y, z, BlockType.WATER.id)
-                        else -> chunk.setBlock(x, y, z, BlockType.AIR.id)
+                        planet.id == "earth" && y <= 33 -> BlockType.WATER.id
+                        planet.id == "neptune" && y <= 28 -> BlockType.WATER.id
+                        planet.id == "venus" && y <= 24 -> BlockType.LAVA.id
+                        planet.id == "mercury" && y <= 20 -> BlockType.LAVA.id
+                        planet.id == "nether" && y <= 24 -> BlockType.LAVA.id
+                        planet.id == "sun" && y <= 22 -> BlockType.LAVA.id
+                        else -> BlockType.AIR.id
+                    }
+                    chunk.setBlock(x, y, z, id)
+                    val lightVal = if (y >= height) 15 else (4 + (y / 8)).coerceIn(4, 14)
+                    chunk.setLight(x, y, z, lightVal)
+                }
+
+                // Earth trees & cactus
+                if (planet.id == "earth" && height > 34 && (abs(wx) > 7 || abs(wz) > 7)) {
+                    val treeRoll = hashCoord(wx, wz, seed + 515L)
+                    if (biome == BiomeType.FOREST && treeRoll % 37 == 0) {
+                        placeTree(chunk, x, height + 1, z, BlockType.OAK_LOG.id, BlockType.OAK_LEAVES.id)
+                    } else if (biome == BiomeType.PLAINS && treeRoll % 97 == 0) {
+                        placeTree(chunk, x, height + 1, z, BlockType.BIRCH_LOG.id, BlockType.BIRCH_LEAVES.id)
+                    } else if (biome == BiomeType.SNOWY_TUNDRA && treeRoll % 67 == 0) {
+                        placeTree(chunk, x, height + 1, z, BlockType.SPRUCE_LOG.id, BlockType.SPRUCE_LEAVES.id)
+                    } else if (biome == BiomeType.DESERT && treeRoll % 71 == 0) {
+                        for (cy in 1..3) chunk.setBlock(x, height + cy, z, BlockType.CACTUS.id)
+                    }
+                } else if ((abs(wx) > 8 || abs(wz) > 8) && height in 24..72) {
+                    // Extraterrestrial crystalline spires & monolith formations per planet
+                    val featureRoll = hashCoord(wx, wz, seed + planet.orderIndex * 613L)
+                    when (planet.id) {
+                        "saturn" -> if (featureRoll % 89 == 0) {
+                            for (cy in 1..4) chunk.setBlock(x, height + cy, z, BlockType.RING_ICE.id)
+                        }
+                        "uranus" -> if (featureRoll % 79 == 0) {
+                            for (cy in 1..3) chunk.setBlock(x, height + cy, z, BlockType.METHANE_CRYSTAL.id)
+                        }
+                        "neptune" -> if (height > 29 && featureRoll % 97 == 0) {
+                            chunk.setBlock(x, height + 1, z, BlockType.ICE.id)
+                            chunk.setBlock(x, height + 2, z, BlockType.TRIDENTITE_ORE.id)
+                        }
+                        "venus" -> if (height > 25 && featureRoll % 83 == 0) {
+                            chunk.setBlock(x, height + 1, z, BlockType.ACID_CLOUDSTONE.id)
+                            chunk.setBlock(x, height + 2, z, BlockType.GLOWSTONE.id)
+                        }
+                        "jupiter" -> if (featureRoll % 101 == 0) {
+                            for (cy in 1..3) chunk.setBlock(x, height + cy, z, BlockType.JUPITER_STORMSTONE.id)
+                            chunk.setBlock(x, height + 4, z, BlockType.METALLIC_HYDROGEN.id)
+                        }
+                        "mercury" -> if (height > 21 && featureRoll % 93 == 0) {
+                            chunk.setBlock(x, height + 1, z, BlockType.MERCURY_BASALT.id)
+                            chunk.setBlock(x, height + 2, z, BlockType.SUNFIRE_QUARTZ.id)
+                        }
                     }
                 }
             }
         }
-        generateOresAndStructures(chunk, cx, cz)
+
+        generateStructuresAndStarterPads(chunk, cx, cz)
+        applySavedDeltasForChunk(chunk, cx, cz)
+        dirtyChunks[chunkKey(cx, cz)] = true
         return chunk
     }
 
-    private fun computeColumnHeight(wx: Int, wz: Int): Int {
-        val baseNoise = VoxelNoise.fbm2D(wx * 0.012f, wz * 0.012f, seed + planet.orderIndex * 1000L, octaves = 4)
-        val detail = VoxelNoise.fbm2D(wx * 0.05f, wz * 0.05f, seed + 42L, octaves = 2) * 8f
-        val heightRange = when (planet.id) {
-            "nether" -> 45f + baseNoise * 28f + detail
-            "end" -> 35f + baseNoise * 20f
-            "moon" -> 40f + baseNoise * 15f
-            "mars" -> 50f + baseNoise * 35f + detail
-            "sun" -> 55f + baseNoise * 25f
-            else -> 48f + baseNoise * 26f + detail
+    private fun pickStrataBlock(wx: Int, y: Int, wz: Int, surfaceY: Int, biome: BiomeType): BlockType {
+        if (y == surfaceY) {
+            return when (planet.id) {
+                "earth" -> when {
+                    surfaceY <= 33 -> BlockType.SAND
+                    biome == BiomeType.SNOWY_TUNDRA -> BlockType.SNOW_GRASS
+                    biome == BiomeType.DESERT -> BlockType.SAND
+                    else -> BlockType.GRASS
+                }
+                "venus" -> if (surfaceY <= 25) BlockType.VENUS_BASALT else BlockType.ACID_CLOUDSTONE
+                "saturn" -> if (surfaceY >= 46) BlockType.RING_ICE else BlockType.SATURN_GOLDSTONE
+                "uranus" -> if (surfaceY >= 45) BlockType.METHANE_CRYSTAL else BlockType.URANUS_ICE
+                "neptune" -> if (surfaceY <= 28) BlockType.ICE else BlockType.NEPTUNE_SLATE
+                else -> planet.surfaceBlock
+            }
         }
-        return heightRange.toInt().coerceIn(10, 115)
+        if (y > surfaceY - 3) {
+            return when (planet.id) {
+                "earth" -> if (biome == BiomeType.DESERT || surfaceY <= 34) BlockType.SAND else BlockType.DIRT
+                else -> planet.fillBlock
+            }
+        }
+
+        // Cave carving
+        val cave = VoxelNoise.fbm2D((wx + y * 2) * 0.06f, (wz - y * 2) * 0.06f, seed + 901L, octaves = 2)
+        if (y in 4..(surfaceY - 5) && cave > 0.77f) {
+            return BlockType.AIR
+        }
+
+        val oreHash = hashCoord(wx * 31 + y, wz * 17 - y, seed + y * 13L)
+        return when (planet.id) {
+            "earth" -> when {
+                y < 18 && oreHash % 64 == 0 -> BlockType.DIAMOND_ORE
+                y < 24 && oreHash % 83 == 0 -> BlockType.EMERALD_ORE
+                y < 26 && oreHash % 43 == 0 -> BlockType.REDSTONE_ORE
+                y < 30 && oreHash % 53 == 0 -> BlockType.LAPIS_ORE
+                y < 34 && oreHash % 41 == 0 -> BlockType.GOLD_ORE
+                y < 42 && oreHash % 23 == 0 -> BlockType.IRON_ORE
+                oreHash % 29 == 0 -> BlockType.COPPER_ORE
+                oreHash % 17 == 0 -> BlockType.COAL_ORE
+                y < 16 -> BlockType.DEEPSLATE
+                else -> BlockType.STONE
+            }
+            "nether" -> when {
+                oreHash % 29 == 0 -> BlockType.GLOWSTONE
+                oreHash % 41 == 0 -> BlockType.GOLD_ORE
+                else -> BlockType.NETHERRACK
+            }
+            "end" -> when {
+                oreHash % 37 == 0 -> BlockType.OBSIDIAN
+                else -> BlockType.END_STONE
+            }
+            "moon" -> when {
+                y < 26 && oreHash % 23 == 0 -> BlockType.TITANIUM_ORE
+                y < 22 && oreHash % 31 == 0 -> BlockType.HELIUM_CRYSTAL
+                else -> BlockType.LUNAR_REGOLITH
+            }
+            "mercury" -> when {
+                y < 26 && oreHash % 21 == 0 -> BlockType.SUNFIRE_QUARTZ
+                y < 22 && oreHash % 29 == 0 -> BlockType.GOLD_ORE
+                oreHash % 27 == 0 -> BlockType.IRON_ORE
+                else -> BlockType.MERCURY_BASALT
+            }
+            "venus" -> when {
+                y < 28 && oreHash % 19 == 0 -> BlockType.SULFUR_ORE
+                y < 20 && oreHash % 37 == 0 -> BlockType.DIAMOND_ORE
+                oreHash % 23 == 0 -> BlockType.COPPER_ORE
+                else -> BlockType.VENUS_BASALT
+            }
+            "mars" -> when {
+                y < 24 && oreHash % 29 == 0 -> BlockType.TITANIUM_ORE
+                y < 18 && oreHash % 47 == 0 -> BlockType.SOLAR_CORE
+                oreHash % 23 == 0 -> BlockType.IRON_ORE
+                else -> BlockType.MARTIAN_ROCK
+            }
+            "jupiter" -> when {
+                y < 26 && oreHash % 23 == 0 -> BlockType.METALLIC_HYDROGEN
+                y < 22 && oreHash % 31 == 0 -> BlockType.REDSTONE_ORE
+                oreHash % 29 == 0 -> BlockType.GOLD_ORE
+                else -> BlockType.JUPITER_STORMSTONE
+            }
+            "saturn" -> when {
+                y < 26 && oreHash % 23 == 0 -> BlockType.RING_ICE
+                y < 22 && oreHash % 31 == 0 -> BlockType.HELIUM_CRYSTAL
+                y < 18 && oreHash % 41 == 0 -> BlockType.DIAMOND_ORE
+                else -> BlockType.SATURN_GOLDSTONE
+            }
+            "uranus" -> when {
+                y < 26 && oreHash % 21 == 0 -> BlockType.METHANE_CRYSTAL
+                y < 20 && oreHash % 37 == 0 -> BlockType.DIAMOND_ORE
+                oreHash % 29 == 0 -> BlockType.ICE
+                else -> BlockType.URANUS_ICE
+            }
+            "neptune" -> when {
+                y < 26 && oreHash % 23 == 0 -> BlockType.TRIDENTITE_ORE
+                y < 22 && oreHash % 29 == 0 -> BlockType.LAPIS_ORE
+                y < 18 && oreHash % 43 == 0 -> BlockType.EMERALD_ORE
+                else -> BlockType.NEPTUNE_SLATE
+            }
+            "sun" -> when {
+                y < 28 && oreHash % 19 == 0 -> BlockType.SOLAR_CORE
+                else -> BlockType.SOLAR_STONE
+            }
+            else -> planet.baseBlock
+        }
     }
 
-    private fun computeSnow(wx: Int, wz: Int): Boolean {
-        return VoxelNoise.value2D(wx * 0.008f, wz * 0.008f, seed + 999L) > 0.68f
-    }
-
-    private fun generateOresAndStructures(chunk: ChunkData, cx: Int, cz: Int) {
-        val startX = cx * 16
-        val startZ = cz * 16
-        // Starter camp at (0,0) in Earth overworld
-        if (planet.id == "earth" && cx == 0 && cz == 0) {
-            for (x in 6..10) {
-                for (z in 6..10) {
-                    val h = computeColumnHeight(startX + x, startZ + z)
-                    chunk.setBlock(x, h, z, BlockType.OAK_PLANKS.id)
+    private fun placeTree(chunk: ChunkData, lx: Int, baseY: Int, lz: Int, logId: Int, leavesId: Int) {
+        if (baseY + 6 >= CHUNK_HEIGHT) return
+        for (dy in 0..3) {
+            chunk.setBlock(lx, baseY + dy, lz, logId)
+        }
+        for (dy in 2..4) {
+            val r = if (dy == 4) 1 else 2
+            for (dx in -r..r) {
+                for (dz in -r..r) {
+                    val tx = lx + dx
+                    val tz = lz + dz
+                    if (tx in 0 until CHUNK_SIZE && tz in 0 until CHUNK_SIZE) {
+                        if (!(dx == 0 && dz == 0 && dy < 4) && chunk.getBlock(tx, baseY + dy, tz) == BlockType.AIR.id) {
+                            chunk.setBlock(tx, baseY + dy, tz, leavesId)
+                        }
+                    }
                 }
             }
-            chunk.setBlock(8, computeColumnHeight(startX + 8, startZ + 8) + 1, 8, BlockType.LAUNCHPAD.id)
-            chunk.setBlock(7, computeColumnHeight(startX + 7, startZ + 8) + 1, 8, BlockType.CRAFTING_TABLE.id)
-            chunk.setBlock(9, computeColumnHeight(startX + 9, startZ + 8) + 1, 8, BlockType.FURNACE.id)
         }
+    }
+
+    private fun computeColumnHeight(wx: Int, wz: Int, biome: BiomeType): Int {
+        // Flatten near world spawn (0, 0) for starter camp & boss arena
+        val distSq = wx * wx + wz * wz
+        if (distSq <= 49) {
+            return when (planet.id) {
+                "end", "sun" -> 36
+                else -> 37
+            }
+        }
+        val n = VoxelNoise.fbm2D(wx * 0.014f, wz * 0.014f, seed + planet.orderIndex * 997L, octaves = 4)
+        val raw = when (planet.id) {
+            "earth" -> 33f + n * 18f + (if (biome == BiomeType.FOREST) 3f else 0f)
+            "nether" -> 35f + n * 16f
+            "end" -> 34f + n * 12f
+            "moon" -> 35f + n * 14f
+            "mercury" -> 32f + n * 19f
+            "venus" -> 31f + n * 18f
+            "mars" -> 34f + n * 17f
+            "jupiter" -> 36f + n * 21f
+            "saturn" -> 37f + n * 15f
+            "uranus" -> 35f + n * 16f
+            "neptune" -> 29f + n * 20f
+            "sun" -> 34f + n * 13f
+            else -> 36f + n * 10f
+        }
+        return raw.toInt().coerceIn(12, 100)
+    }
+
+    private fun generateStructuresAndStarterPads(chunk: ChunkData, cx: Int, cz: Int) {
+        // Structures live around (0,0) which touches chunks (-1..0, -1..0)
+        if (cx !in -1..0 || cz !in -1..0) return
+        val startX = cx * CHUNK_SIZE
+        val startZ = cz * CHUNK_SIZE
+
+        fun putWorld(wx: Int, wy: Int, wz: Int, block: BlockType) {
+            val lx = wx - startX
+            val lz = wz - startZ
+            if (lx in 0 until CHUNK_SIZE && lz in 0 until CHUNK_SIZE && wy in 1 until CHUNK_HEIGHT) {
+                chunk.setBlock(lx, wy, lz, block.id)
+            }
+        }
+
+        val baseY = if (planet.id == "end" || planet.id == "sun") 36 else 37
+        val padBlock = when (planet.id) {
+            "earth" -> BlockType.OAK_PLANKS
+            "nether" -> BlockType.NETHERRACK
+            "end" -> BlockType.END_STONE
+            "moon" -> BlockType.STEEL_PLATING
+            "mercury" -> BlockType.MERCURY_BASALT
+            "venus" -> BlockType.VENUS_BASALT
+            "mars" -> BlockType.MARTIAN_ROCK
+            "jupiter" -> BlockType.JUPITER_STORMSTONE
+            "saturn" -> BlockType.SATURN_GOLDSTONE
+            "uranus" -> BlockType.URANUS_ICE
+            "neptune" -> BlockType.NEPTUNE_SLATE
+            "sun" -> BlockType.SOLAR_STONE
+            else -> planet.surfaceBlock
+        }
+
+        // Starter platform centered at (0, baseY, 0) & clear airspace above
+        for (wx in -4..4) {
+            for (wz in -4..4) {
+                putWorld(wx, baseY, wz, padBlock)
+                for (wy in (baseY + 1)..(baseY + 8)) {
+                    putWorld(wx, wy, wz, BlockType.AIR)
+                }
+            }
+        }
+        putWorld(0, baseY, -3, BlockType.LAUNCHPAD)
+
+        if (planet.id == "earth") {
+            // Earth Starter Camp: Upgrade Forge, Crafting Table, Furnace, Chest, Torch & Redstone Lever->Wire->Lamp demo
+            putWorld(1, baseY + 1, -2, BlockType.UPGRADE_FORGE)
+            putWorld(-1, baseY + 1, -2, BlockType.CRAFTING_TABLE)
+            putWorld(-2, baseY + 1, -2, BlockType.FURNACE)
+            putWorld(-3, baseY + 1, -2, BlockType.STORAGE_CHEST)
+            putWorld(0, baseY + 1, -4, BlockType.TORCH)
+
+            putWorld(3, baseY + 1, 0, BlockType.LEVER_OFF)
+            putWorld(3, baseY + 1, 1, BlockType.REDSTONE_WIRE)
+            putWorld(3, baseY + 1, 2, BlockType.REDSTONE_LAMP)
+        } else {
+            // Planet-specific outpost crafting/forge station + corner crystal/ore beacons
+            putWorld(-2, baseY + 1, -2, BlockType.CRAFTING_TABLE)
+            putWorld(2, baseY + 1, -2, BlockType.UPGRADE_FORGE)
+            val beaconBlock = when (planet.id) {
+                "mercury" -> BlockType.SUNFIRE_QUARTZ
+                "venus" -> BlockType.SULFUR_ORE
+                "moon" -> BlockType.HELIUM_CRYSTAL
+                "mars" -> BlockType.RED_SAND
+                "jupiter" -> BlockType.METALLIC_HYDROGEN
+                "saturn" -> BlockType.RING_ICE
+                "uranus" -> BlockType.METHANE_CRYSTAL
+                "neptune" -> BlockType.TRIDENTITE_ORE
+                "nether" -> BlockType.GLOWSTONE
+                "end" -> BlockType.OBSIDIAN
+                "sun" -> BlockType.SOLAR_CORE
+                else -> BlockType.GLOWSTONE
+            }
+            for ((bx, bz) in listOf(-4 to -4, 4 to -4, -4 to 4, 4 to 4)) {
+                putWorld(bx, baseY + 1, bz, beaconBlock)
+                putWorld(bx, baseY + 2, bz, beaconBlock)
+            }
+        }
+    }
+
+    private fun applySavedDeltasForChunk(chunk: ChunkData, cx: Int, cz: Int) {
+        if (deltas.isEmpty()) return
+        val minX = cx * CHUNK_SIZE
+        val maxX = minX + CHUNK_SIZE - 1
+        val minZ = cz * CHUNK_SIZE
+        val maxZ = minZ + CHUNK_SIZE - 1
+        for ((key, blockIdLong) in deltas) {
+            val parts = key.split("_")
+            if (parts.size != 3) continue
+            val wx = parts[0].toIntOrNull() ?: continue
+            val wy = parts[1].toIntOrNull() ?: continue
+            val wz = parts[2].toIntOrNull() ?: continue
+            if (wx in minX..maxX && wz in minZ..maxZ && wy in 0 until CHUNK_HEIGHT) {
+                chunk.setBlock(wx - minX, wy, wz - minZ, blockIdLong.toInt())
+            }
+        }
+    }
+
+    private fun hashCoord(x: Int, z: Int, seedVal: Long): Int {
+        var h = (x * 73856093) xor (z * 19349663) xor seedVal.toInt()
+        h = (h xor (h ushr 13)) * 1274126177
+        return abs(h)
     }
 
     override fun getBlockId(wx: Int, wy: Int, wz: Int): Int {
-        val cx = floorDivInt(wx, 16)
-        val cz = floorDivInt(wz, 16)
-        val lx = floorModInt(wx, 16)
-        val lz = floorModInt(wz, 16)
+        if (wy !in 0 until CHUNK_HEIGHT) return 0
+        val cx = floorDivInt(wx, CHUNK_SIZE)
+        val cz = floorDivInt(wz, CHUNK_SIZE)
+        val lx = floorModInt(wx, CHUNK_SIZE)
+        val lz = floorModInt(wz, CHUNK_SIZE)
         val chunk = getChunk(cx, cz, generateIfMissing = true) ?: return 0
         return chunk.getBlock(lx, wy, lz)
     }
 
+    fun getBlock(wx: Int, wy: Int, wz: Int): BlockType = BlockType.fromId(getBlockId(wx, wy, wz))
+
     fun setBlockId(wx: Int, wy: Int, wz: Int, id: Int) {
-        val cx = floorDivInt(wx, 16)
-        val cz = floorDivInt(wz, 16)
-        val lx = floorModInt(wx, 16)
-        val lz = floorModInt(wz, 16)
+        if (wy !in 0 until CHUNK_HEIGHT) return
+        val cx = floorDivInt(wx, CHUNK_SIZE)
+        val cz = floorDivInt(wz, CHUNK_SIZE)
+        val lx = floorModInt(wx, CHUNK_SIZE)
+        val lz = floorModInt(wz, CHUNK_SIZE)
         val chunk = getChunk(cx, cz, generateIfMissing = true) ?: return
         chunk.setBlock(lx, wy, lz, id)
+        markChunkDirty(cx, cz)
+        if (lx == 0) markChunkDirty(cx - 1, cz)
+        if (lx == CHUNK_SIZE - 1) markChunkDirty(cx + 1, cz)
+        if (lz == 0) markChunkDirty(cx, cz - 1)
+        if (lz == CHUNK_SIZE - 1) markChunkDirty(cx, cz + 1)
+    }
+
+    fun setBlockAndRecord(wx: Int, wy: Int, wz: Int, block: BlockType) {
+        if (wy !in 0 until CHUNK_HEIGHT) return
+        setBlockId(wx, wy, wz, block.id)
+        deltas[deltaKey(wx, wy, wz)] = block.id.toLong()
     }
 
     override fun getBlockLight(wx: Int, wy: Int, wz: Int): Int {
-        val cx = floorDivInt(wx, 16)
-        val cz = floorDivInt(wz, 16)
-        val lx = floorModInt(wx, 16)
-        val lz = floorModInt(wz, 16)
+        if (wy !in 0 until CHUNK_HEIGHT) return 15
+        val cx = floorDivInt(wx, CHUNK_SIZE)
+        val cz = floorDivInt(wz, CHUNK_SIZE)
+        val lx = floorModInt(wx, CHUNK_SIZE)
+        val lz = floorModInt(wz, CHUNK_SIZE)
         val chunk = getChunk(cx, cz, generateIfMissing = true) ?: return 15
         return chunk.getLight(lx, wy, lz)
+    }
+
+    fun findSurfaceHeight(wx: Int, wz: Int): Int {
+        for (y in (CHUNK_HEIGHT - 2) downTo 1) {
+            val b = getBlock(wx, y, wz)
+            if (b.solid) return y
+        }
+        return 37
     }
 }

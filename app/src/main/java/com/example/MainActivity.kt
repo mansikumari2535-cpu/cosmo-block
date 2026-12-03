@@ -151,7 +151,7 @@ private fun CosmoAuthenticatedRoot(
     when (screen) {
         AppScreen.MAIN_MENU -> MainMenuScreen(
             profile = profile,
-            onPlay = viewModel::startPlay,
+            onPlay = { mode, planetId -> viewModel.startPlay(mode, planetId) },
             onToggleMusic = viewModel::toggleMusic,
             onToggleSfx = viewModel::toggleSfx,
             onLogout = { onLogoutRequested(viewModel) }

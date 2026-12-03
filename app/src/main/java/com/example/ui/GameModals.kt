@@ -88,6 +88,7 @@ import com.example.data.ItemCategory
 import com.example.data.PokemonSpecies
 import com.example.data.PokemonType
 import com.example.data.UpgradeTrack
+import com.example.data.themeAccent
 import com.example.ui.theme.CosmoCyan
 import com.example.ui.theme.CosmoViolet
 import com.example.ui.theme.CrimsonAlert
@@ -1610,19 +1611,22 @@ fun ChestModal(
 @Composable
 fun PlanetMapModal(
     profile: CommanderProfile,
+    isCreativeOverride: Boolean? = null,
     onSelectPlanet: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isCreative = profile.gameMode == GameMode.CREATIVE.name
+    val isCreative = isCreativeOverride ?: (profile.gameMode == GameMode.CREATIVE.name)
     val currentSuitTier = GameCatalog.getItem(profile.equippedSuitId)?.suitTier ?: 0
+    val launchedFromMenu = isCreativeOverride != null
 
     SpaceModalShell(title = "INFINITE DIMENSIONS & WORLDS", accent = CosmoCyan, onDismiss = onDismiss) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(GameCatalog.planets, key = { it.id }) { planet ->
                 val unlocked = isCreative || planet.id in profile.unlockedPlanets
-                val isCurrent = planet.id == profile.activePlanetId
+                val isCurrent = !launchedFromMenu && planet.id == profile.activePlanetId
                 val bossDefeated = planet.boss.id in profile.defeatedBosses
                 val suitWarn = !isCreative && currentSuitTier < planet.requiredSuitTier
+                val unlockKeyName = planet.unlockKeyItemId?.let { GameCatalog.getItem(it)?.name }
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -1664,6 +1668,13 @@ fun PlanetMapModal(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (suitWarn) SolarAmber else TextSecondary
                                 )
+                                if (!unlocked && unlockKeyName != null) {
+                                    Text(
+                                        "Unlock: Craft $unlockKeyName",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CosmoCyan
+                                    )
+                                }
                             }
                         }
                         if (!unlocked) {
@@ -1683,7 +1694,7 @@ fun PlanetMapModal(
                             ) {
                                 Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (isCurrent) "HERE" else "WARP")
+                                Text(if (isCurrent) "HERE" else if (launchedFromMenu) "LAUNCH" else "WARP")
                             }
                         }
                     }

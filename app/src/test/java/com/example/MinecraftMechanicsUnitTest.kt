@@ -302,7 +302,10 @@ class MinecraftMechanicsUnitTest {
             MobKind.ZOMBIE, MobKind.SKELETON, MobKind.CREEPER, MobKind.SPIDER,
             MobKind.PIG, MobKind.COW, MobKind.SHEEP, MobKind.CHICKEN
         )
-        val nonEarthPlanets = listOf("nether", "end", "moon", "mars", "sun")
+        val nonEarthPlanets = listOf(
+            "mercury", "venus", "moon", "mars", "jupiter",
+            "saturn", "uranus", "neptune", "nether", "end", "sun"
+        )
         val seenAcrossPlanets = mutableSetOf<MobKind>()
         val audio = CosmoAudioEngine().apply { setSettings(music = false, sfx = false) }
         val callbacks = object : SimulationCallbacks {
@@ -343,10 +346,16 @@ class MinecraftMechanicsUnitTest {
     @Test
     fun `non earth worlds have distinct biomes native starter pads and planetary recipes`() {
         val expectedPads = mapOf(
-            "nether" to (37 to BlockType.NETHERRACK),
-            "end" to (36 to BlockType.END_STONE),
+            "mercury" to (37 to BlockType.MERCURY_BASALT),
+            "venus" to (37 to BlockType.VENUS_BASALT),
             "moon" to (37 to BlockType.STEEL_PLATING),
             "mars" to (37 to BlockType.MARTIAN_ROCK),
+            "jupiter" to (37 to BlockType.JUPITER_STORMSTONE),
+            "saturn" to (37 to BlockType.SATURN_GOLDSTONE),
+            "uranus" to (37 to BlockType.URANUS_ICE),
+            "neptune" to (37 to BlockType.NEPTUNE_SLATE),
+            "nether" to (37 to BlockType.NETHERRACK),
+            "end" to (36 to BlockType.END_STONE),
             "sun" to (36 to BlockType.SOLAR_STONE)
         )
         for ((pid, padSpec) in expectedPads) {
@@ -573,5 +582,46 @@ class MinecraftMechanicsUnitTest {
             unlockedAchievements = listOf("Verity Silenced")
         )
         assertTrue(GameCatalog.missions.any { it.id == "m_verity_warden" && it.checkCompleted(awardedProfile) })
+    }
+
+    @Test
+    fun `switching from earth to mars opens independent martian world without reusing earth`() {
+        val earthWorld = PlanetWorld(GameCatalog.getPlanet("earth"), 1001L)
+        earthWorld.setBlockAndRecord(4, 38, 4, BlockType.TROPHY_BLOCK)
+
+        val marsWorld = PlanetWorld(GameCatalog.getPlanet("mars"), 2002L)
+        assertEquals(BlockType.MARTIAN_ROCK, marsWorld.getBlock(0, 37, 0))
+        assertTrue(marsWorld.getBlock(4, 38, 4) != BlockType.TROPHY_BLOCK)
+
+        val audio = CosmoAudioEngine().apply { setSettings(music = false, sfx = false) }
+        val callbacks = object : SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+        }
+
+        val sim = GameSimulation(earthWorld, audio, callbacks)
+        assertEquals("earth", sim.world.planet.id)
+
+        sim.switchWorld(marsWorld)
+        assertEquals("mars", sim.world.planet.id)
+        assertEquals(2002L, sim.world.seed)
+        assertEquals(BlockType.MARTIAN_ROCK, sim.world.getBlock(0, 37, 0))
+        assertTrue(
+            "Mars enemies must not include Overworld zombies",
+            sim.enemies.none { it.kind == MobKind.ZOMBIE || it.kind == MobKind.SKELETON || it.kind == MobKind.CREEPER }
+        )
+        assertTrue(
+            "Mars enemies must belong to Martian roster",
+            sim.enemies.all { it.kind in GameSimulation.enemiesForPlanet("mars") }
+        )
     }
 }

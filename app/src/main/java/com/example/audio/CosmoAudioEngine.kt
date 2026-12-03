@@ -14,7 +14,7 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-class CosmoAudioEngine {
+class CosmoAudioEngine : CosmoAudioSink {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var musicJob: Job? = null
     private var sfxEnabled = true
@@ -22,7 +22,7 @@ class CosmoAudioEngine {
     private var bossMode = false
     private var planetPitchFactor = 1.0f
 
-    fun setSettings(music: Boolean, sfx: Boolean) {
+    override fun setSettings(music: Boolean, sfx: Boolean) {
         musicEnabled = music
         sfxEnabled = sfx
         if (!music) {
@@ -32,12 +32,12 @@ class CosmoAudioEngine {
         }
     }
 
-    fun setEnvironment(planetOrder: Int, isBossActive: Boolean) {
+    override fun setEnvironment(planetOrder: Int, isBossActive: Boolean) {
         bossMode = isBossActive
         planetPitchFactor = 0.85f + (planetOrder % 5) * 0.08f
     }
 
-    fun startAmbientMusic() {
+    override fun startAmbientMusic() {
         if (!musicEnabled) return
         if (musicJob?.isActive == true) return
         musicJob = scope.launch {
@@ -107,20 +107,20 @@ class CosmoAudioEngine {
         }
     }
 
-    fun stopAmbientMusic() {
+    override fun stopAmbientMusic() {
         musicJob?.cancel()
         musicJob = null
     }
 
-    fun playMineHit() = playTone(freqStart = 240f, freqEnd = 160f, durationMs = 55, volume = 0.25f)
-    fun playBlockBreak() = playTone(freqStart = 320f, freqEnd = 90f, durationMs = 110, volume = 0.35f, noiseMix = 0.35f)
-    fun playBlockPlace() = playTone(freqStart = 180f, freqEnd = 280f, durationMs = 75, volume = 0.3f)
-    fun playAttack() = playTone(freqStart = 580f, freqEnd = 210f, durationMs = 120, volume = 0.35f)
-    fun playCraft() = playChord(floatArrayOf(523.25f, 659.25f, 783.99f), durationMs = 220, volume = 0.32f)
-    fun playDamage() = playTone(freqStart = 140f, freqEnd = 65f, durationMs = 160, volume = 0.4f, noiseMix = 0.4f)
-    fun playBossRoar() = playTone(freqStart = 130f, freqEnd = 52f, durationMs = 380, volume = 0.45f, noiseMix = 0.3f)
-    fun playRocketLaunch() = playTone(freqStart = 95f, freqEnd = 420f, durationMs = 450, volume = 0.4f, noiseMix = 0.5f)
-    fun playLevelUp() = playChord(floatArrayOf(440f, 554.37f, 659.25f, 880f), durationMs = 320, volume = 0.35f)
+    override fun playMineHit() = playTone(freqStart = 240f, freqEnd = 160f, durationMs = 55, volume = 0.25f)
+    override fun playBlockBreak() = playTone(freqStart = 320f, freqEnd = 90f, durationMs = 110, volume = 0.35f, noiseMix = 0.35f)
+    override fun playBlockPlace() = playTone(freqStart = 180f, freqEnd = 280f, durationMs = 75, volume = 0.3f)
+    override fun playAttack() = playTone(freqStart = 580f, freqEnd = 210f, durationMs = 120, volume = 0.35f)
+    override fun playCraft() = playChord(floatArrayOf(523.25f, 659.25f, 783.99f), durationMs = 220, volume = 0.32f)
+    override fun playDamage() = playTone(freqStart = 140f, freqEnd = 65f, durationMs = 160, volume = 0.4f, noiseMix = 0.4f)
+    override fun playBossRoar() = playTone(freqStart = 130f, freqEnd = 52f, durationMs = 380, volume = 0.45f, noiseMix = 0.3f)
+    override fun playRocketLaunch() = playTone(freqStart = 95f, freqEnd = 420f, durationMs = 450, volume = 0.4f, noiseMix = 0.5f)
+    override fun playLevelUp() = playChord(floatArrayOf(440f, 554.37f, 659.25f, 880f), durationMs = 320, volume = 0.35f)
 
     private fun playTone(
         freqStart: Float,
