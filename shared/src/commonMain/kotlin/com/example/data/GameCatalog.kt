@@ -5,7 +5,10 @@ enum class ToolType {
     PICKAXE,
     AXE,
     SHOVEL,
-    SWORD
+    SWORD,
+    BLASTER,
+    BATON,
+    THROWABLE
 }
 
 enum class ArmorSlot {
@@ -19,6 +22,8 @@ enum class ItemCategory {
     BLOCK,
     TOOL,
     WEAPON,
+    THROWABLE,
+    SPECIAL,
     ARMOR,
     SUIT,
     FOOD,
@@ -144,6 +149,16 @@ data class GameItem(
     val fuelBurnTimeTicks: Int = 0,
     val suitTier: Int = 0,
     val suitMaxHpBonus: Int = 0,
+    val magazineSize: Int = 0,
+    val ammoItemId: String = "",
+    val reloadSeconds: Float = 1.2f,
+    val fireRateSeconds: Float = 0.28f,
+    val projectileColorArgb: Int = 0xFF00E5FF.toInt(),
+    val isThrowable: Boolean = false,
+    val throwBounceCount: Int = 0,
+    val throwBreaksOnSettle: Boolean = false,
+    val throwRotates: Boolean = false,
+    val throwRadius: Float = 0f,
     val colorArgb: Int
 ) {
     val description: String get() = name
@@ -152,6 +167,7 @@ data class GameItem(
     val healRestore: Int get() = if (healBonus > 0) healBonus else (foodRestoresHunger / 2)
     val miningPower: Float get() = miningSpeedMultiplier
     val attackDamage: Int get() = attackDamageBonus.toInt().coerceAtLeast(1)
+    val usesAmmo: Boolean get() = magazineSize > 0
 }
 
 data class CraftingRecipe(
@@ -405,6 +421,19 @@ object GameCatalog {
         GameItem("weapon_solar_sword", "Solar Greatsword", ItemCategory.WEAPON, 1, toolType = ToolType.SWORD, toolTier = 5, attackDamageBonus = 12f, colorArgb = 0xFFFFB703.toInt()),
         GameItem("weapon_netherite_sword", "Starforged Broadsword", ItemCategory.WEAPON, 1, toolType = ToolType.SWORD, toolTier = 5, attackDamageBonus = 13f, colorArgb = 0xFF9D4EDD.toInt()),
 
+        // GTA-Style Arcade Melee & Energy Blaster Weapons
+        GameItem("weapon_foam_mallet", "Toon Boom Mallet", ItemCategory.WEAPON, 1, toolType = ToolType.BATON, toolTier = 2, attackDamageBonus = 9f, fireRateSeconds = 0.42f, colorArgb = 0xFFEF4444.toInt()),
+        GameItem("weapon_shock_baton", "Pulse Stun Baton", ItemCategory.WEAPON, 1, toolType = ToolType.BATON, toolTier = 3, attackDamageBonus = 8f, fireRateSeconds = 0.30f, projectileColorArgb = 0xFF38BDF8.toInt(), colorArgb = 0xFF38BDF8.toInt()),
+        GameItem("weapon_plasma_blaster", "Zapper MK-II Blaster", ItemCategory.WEAPON, 1, toolType = ToolType.BLASTER, toolTier = 2, attackDamageBonus = 11f, magazineSize = 8, ammoItemId = "PLASMA_CELL", reloadSeconds = 1.0f, fireRateSeconds = 0.24f, projectileColorArgb = 0xFF00F5D4.toInt(), colorArgb = 0xFF00E5FF.toInt()),
+        GameItem("weapon_nova_cannon", "Comet Scatter Carbine", ItemCategory.WEAPON, 1, toolType = ToolType.BLASTER, toolTier = 3, attackDamageBonus = 10f, magazineSize = 6, ammoItemId = "ION_CELL", reloadSeconds = 1.3f, fireRateSeconds = 0.36f, projectileColorArgb = 0xFFFF6D00.toInt(), colorArgb = 0xFFFF7A18.toInt()),
+        GameItem("weapon_gravity_launcher", "Zero-G Pulse Launcher", ItemCategory.WEAPON, 1, toolType = ToolType.BLASTER, toolTier = 4, attackDamageBonus = 16f, magazineSize = 3, ammoItemId = "STAR_CHARGE", reloadSeconds = 1.5f, fireRateSeconds = 0.52f, projectileColorArgb = 0xFFC084FC.toInt(), colorArgb = 0xFFA855F7.toInt()),
+
+        // Throwable Items (Curved Arc, Bounce, Spin, Cartoon Shatter/Reactions)
+        GameItem("throw_fizz_bottle", "Cosmic Soda Bottle", ItemCategory.THROWABLE, 16, toolType = ToolType.THROWABLE, attackDamageBonus = 6f, isThrowable = true, throwBounceCount = 2, throwBreaksOnSettle = true, throwRotates = true, throwRadius = 4.5f, colorArgb = 0xFFFF9F1C.toInt()),
+        GameItem("throw_potion_bottle", "Fizz-Pop Flask", ItemCategory.THROWABLE, 16, toolType = ToolType.THROWABLE, attackDamageBonus = 7f, isThrowable = true, throwBounceCount = 2, throwBreaksOnSettle = true, throwRotates = true, throwRadius = 5.5f, colorArgb = 0xFF10B981.toInt()),
+        GameItem("throw_smooth_stone", "Skipper Stone", ItemCategory.THROWABLE, 32, toolType = ToolType.THROWABLE, attackDamageBonus = 8f, isThrowable = true, throwBounceCount = 2, throwBreaksOnSettle = false, throwRotates = false, throwRadius = 3.5f, colorArgb = 0xFF94A3B8.toInt()),
+        GameItem("throw_plasma_orb", "Arcade Shock Orb", ItemCategory.THROWABLE, 16, toolType = ToolType.THROWABLE, attackDamageBonus = 11f, isThrowable = true, throwBounceCount = 3, throwBreaksOnSettle = true, throwRotates = true, throwRadius = 6.0f, colorArgb = 0xFF38BDF8.toInt()),
+
         // Armor
         GameItem("armor_leather_helmet", "Leather Cap", ItemCategory.ARMOR, 1, armorDefense = 1, armorSlot = ArmorSlot.HELMET, colorArgb = 0xFFA45A2A.toInt()),
         GameItem("armor_leather_chest", "Leather Tunic", ItemCategory.ARMOR, 1, armorDefense = 3, armorSlot = ArmorSlot.CHESTPLATE, colorArgb = 0xFFA45A2A.toInt()),
@@ -437,13 +466,17 @@ object GameCatalog {
         GameItem("suit_netherite", "Starforged Void Suit", ItemCategory.SUIT, 1, armorDefense = 8, suitTier = 3, suitMaxHpBonus = 10, colorArgb = 0xFF9D4EDD.toInt()),
         GameItem("suit_overlord", "Cosmic Overlord Suit", ItemCategory.SUIT, 1, armorDefense = 12, suitTier = 4, suitMaxHpBonus = 10, colorArgb = 0xFFFFB703.toInt()),
 
-        // Food & Tech
+        // Food, Special Items & Blaster Ammo
         GameItem("APPLE", "Apple", ItemCategory.FOOD, 64, foodRestoresHunger = 4, healBonus = 2, colorArgb = 0xFFE63946.toInt()),
         GameItem("COOKED_BEEF", "Steak", ItemCategory.FOOD, 64, foodRestoresHunger = 8, healBonus = 4, colorArgb = 0xFF8D5524.toInt()),
         GameItem("GOLDEN_APPLE", "Golden Apple", ItemCategory.FOOD, 64, foodRestoresHunger = 10, healBonus = 12, colorArgb = 0xFFFFD700.toInt()),
-        GameItem("EYE_OF_ENDER", "Eye of Ender", ItemCategory.TECH, 64, colorArgb = 0xFF10B981.toInt()),
-        GameItem("ENERGY_CORE", "Energy Core", ItemCategory.TECH, 64, colorArgb = 0xFF00E5FF.toInt()),
-        GameItem("FLINT_STEEL", "Flint & Steel", ItemCategory.TECH, 1, colorArgb = 0xFFFF9100.toInt())
+        GameItem("PLASMA_CELL", "Plasma Power Cell", ItemCategory.SPECIAL, 64, colorArgb = 0xFF00F5D4.toInt()),
+        GameItem("ION_CELL", "Ion Scatter Cell", ItemCategory.SPECIAL, 64, colorArgb = 0xFFFF7A18.toInt()),
+        GameItem("STAR_CHARGE", "Zero-G Star Charge", ItemCategory.SPECIAL, 32, colorArgb = 0xFFC084FC.toInt()),
+        GameItem("MED_SPRAY", "Insta-Heal Spray", ItemCategory.SPECIAL, 8, foodRestoresHunger = 4, healBonus = 10, colorArgb = 0xFF34D399.toInt()),
+        GameItem("EYE_OF_ENDER", "Eye of Ender", ItemCategory.SPECIAL, 64, colorArgb = 0xFF10B981.toInt()),
+        GameItem("ENERGY_CORE", "Energy Core", ItemCategory.SPECIAL, 64, colorArgb = 0xFF00E5FF.toInt()),
+        GameItem("FLINT_STEEL", "Flint & Steel", ItemCategory.SPECIAL, 1, colorArgb = 0xFFFF9100.toInt())
     )
 
     fun getItem(id: String): GameItem? = items.firstOrNull { it.id == id }
@@ -528,7 +561,22 @@ object GameCatalog {
         CraftingRecipe("recipe_eye_of_ender", "EYE_OF_ENDER", 1, mapOf("ENDER_PEARL" to 1, "BLAZE_POWDER" to 1), ItemCategory.TECH, false, 2, listOf("E", "B"), mapOf('E' to "ENDER_PEARL", 'B' to "BLAZE_POWDER"), unlockPlanetUnlockId = "end_outer"),
         CraftingRecipe("recipe_energy_core", "ENERGY_CORE", 1, mapOf("REDSTONE" to 4, "IRON_INGOT" to 4, "DIAMOND" to 1), ItemCategory.TECH, true, 3, listOf("IRI", "RDR", "IRI"), mapOf('I' to "IRON_INGOT", 'R' to "REDSTONE", 'D' to "DIAMOND"), unlockPlanetUnlockId = "nether_moon"),
         CraftingRecipe("recipe_sulfur_gunpowder", "GUNPOWDER", 2, mapOf("SULFUR_ORE" to 1, "COAL" to 1), ItemCategory.MATERIAL, false, 2, listOf("SC"), mapOf('S' to "SULFUR_ORE", 'C' to "COAL")),
-        CraftingRecipe("recipe_tridentite_blade", "weapon_titanium_sword", 1, mapOf("TRIDENTITE_ORE" to 2, "STICK" to 1), ItemCategory.WEAPON, true, 3, listOf("T", "T", "S"), mapOf('T' to "TRIDENTITE_ORE", 'S' to "STICK"))
+        CraftingRecipe("recipe_tridentite_blade", "weapon_titanium_sword", 1, mapOf("TRIDENTITE_ORE" to 2, "STICK" to 1), ItemCategory.WEAPON, true, 3, listOf("T", "T", "S"), mapOf('T' to "TRIDENTITE_ORE", 'S' to "STICK")),
+
+        // Arcade Weapons, Throwables & Special Cells
+        CraftingRecipe("recipe_foam_mallet", "weapon_foam_mallet", 1, mapOf("WOOL_WHITE" to 2, "OAK_PLANKS" to 1, "STICK" to 1), ItemCategory.WEAPON, false, 2, listOf("WW", "PS"), mapOf('W' to "WOOL_WHITE", 'P' to "OAK_PLANKS", 'S' to "STICK")),
+        CraftingRecipe("recipe_shock_baton", "weapon_shock_baton", 1, mapOf("IRON_INGOT" to 1, "REDSTONE" to 1, "STICK" to 1), ItemCategory.WEAPON, false, 2, listOf("RI", " S"), mapOf('R' to "REDSTONE", 'I' to "IRON_INGOT", 'S' to "STICK")),
+        CraftingRecipe("recipe_plasma_blaster", "weapon_plasma_blaster", 1, mapOf("IRON_INGOT" to 3, "REDSTONE" to 2, "GLASS" to 1), ItemCategory.WEAPON, true, 3, listOf("IIG", "RRI", "  I"), mapOf('I' to "IRON_INGOT", 'R' to "REDSTONE", 'G' to "GLASS")),
+        CraftingRecipe("recipe_nova_cannon", "weapon_nova_cannon", 1, mapOf("COPPER_INGOT" to 4, "REDSTONE" to 2, "BLAZE_POWDER" to 1), ItemCategory.WEAPON, true, 3, listOf("CCB", "RRC", "  C"), mapOf('C' to "COPPER_INGOT", 'R' to "REDSTONE", 'B' to "BLAZE_POWDER")),
+        CraftingRecipe("recipe_gravity_launcher", "weapon_gravity_launcher", 1, mapOf("DIAMOND" to 2, "REDSTONE" to 3, "ENDER_PEARL" to 1), ItemCategory.WEAPON, true, 3, listOf("DRD", "RER", " D "), mapOf('D' to "DIAMOND", 'R' to "REDSTONE", 'E' to "ENDER_PEARL")),
+        CraftingRecipe("recipe_fizz_bottle", "throw_fizz_bottle", 4, mapOf("GLASS" to 2, "APPLE" to 1), ItemCategory.THROWABLE, false, 2, listOf("GA", "G "), mapOf('G' to "GLASS", 'A' to "APPLE")),
+        CraftingRecipe("recipe_potion_bottle", "throw_potion_bottle", 4, mapOf("GLASS" to 2, "GUNPOWDER" to 1, "REDSTONE" to 1), ItemCategory.THROWABLE, false, 2, listOf("GR", "GP"), mapOf('G' to "GLASS", 'R' to "REDSTONE", 'P' to "GUNPOWDER")),
+        CraftingRecipe("recipe_smooth_stone", "throw_smooth_stone", 8, mapOf("COBBLESTONE" to 2), ItemCategory.THROWABLE, false, 2, listOf("CC"), mapOf('C' to "COBBLESTONE")),
+        CraftingRecipe("recipe_plasma_orb", "throw_plasma_orb", 4, mapOf("REDSTONE" to 2, "LAPIS" to 1, "GLASS" to 1), ItemCategory.THROWABLE, false, 2, listOf("RL", "RG"), mapOf('R' to "REDSTONE", 'L' to "LAPIS", 'G' to "GLASS")),
+        CraftingRecipe("recipe_plasma_cell", "PLASMA_CELL", 12, mapOf("REDSTONE" to 2, "COAL" to 1), ItemCategory.SPECIAL, false, 2, listOf("RC"), mapOf('R' to "REDSTONE", 'C' to "COAL")),
+        CraftingRecipe("recipe_ion_cell", "ION_CELL", 10, mapOf("COPPER_INGOT" to 1, "REDSTONE" to 2), ItemCategory.SPECIAL, false, 2, listOf("CR"), mapOf('C' to "COPPER_INGOT", 'R' to "REDSTONE")),
+        CraftingRecipe("recipe_star_charge", "STAR_CHARGE", 6, mapOf("DIAMOND" to 1, "REDSTONE" to 2), ItemCategory.SPECIAL, false, 2, listOf("DR"), mapOf('D' to "DIAMOND", 'R' to "REDSTONE")),
+        CraftingRecipe("recipe_med_spray", "MED_SPRAY", 2, mapOf("APPLE" to 2, "IRON_INGOT" to 1), ItemCategory.SPECIAL, false, 2, listOf("AA", "I "), mapOf('A' to "APPLE", 'I' to "IRON_INGOT"))
     )
 
     val planets: List<PlanetDef> = listOf(
@@ -1001,9 +1049,11 @@ object GameCatalog {
 
     val blockItems: List<GameItem> get() = items.filter { it.category == ItemCategory.BLOCK }
     val toolsAndWeapons: List<GameItem> get() = items.filter { it.category == ItemCategory.TOOL || it.category == ItemCategory.WEAPON }
+    val throwableItems: List<GameItem> get() = items.filter { it.category == ItemCategory.THROWABLE || it.isThrowable }
+    val specialItems: List<GameItem> get() = items.filter { it.category == ItemCategory.SPECIAL || it.category == ItemCategory.TECH || it.category == ItemCategory.SUIT }
     val armorPieces: List<GameItem> get() = items.filter { it.category == ItemCategory.ARMOR }
     val suits: List<GameItem> get() = items.filter { it.category == ItemCategory.SUIT }
-    val techItems: List<GameItem> get() = items.filter { it.category == ItemCategory.TECH }
+    val techItems: List<GameItem> get() = items.filter { it.category == ItemCategory.TECH || it.category == ItemCategory.SPECIAL }
     val foods: List<GameItem> get() = items.filter { it.category == ItemCategory.FOOD }
     val materials: List<GameItem> get() = items.filter { it.category == ItemCategory.MATERIAL }
 }

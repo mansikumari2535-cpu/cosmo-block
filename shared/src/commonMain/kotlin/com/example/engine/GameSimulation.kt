@@ -90,6 +90,13 @@ enum class MobKind(
     TRIDENT_GUARD("Trident Guard", true, 50, 10, 32, 32, 0xFF1D4ED8.toInt(), 0xFF00F5D4.toInt())
 }
 
+enum class NpcReactionState {
+    NORMAL,
+    SURPRISED,
+    STUNNED,
+    FLEEING
+}
+
 data class EnemyEntity(
     var x: Float,
     var y: Float,
@@ -114,7 +121,9 @@ data class EnemyEntity(
     val scale: Float = 1.0f,
     var hitFlashTimer: Float = 0f,
     val hostile: Boolean = kind.hostile,
-    var attackCooldown: Float = 0f
+    var attackCooldown: Float = 0f,
+    var reactionState: NpcReactionState = NpcReactionState.NORMAL,
+    var reactionTimer: Float = 0f
 )
 
 data class PrimedTntEntity(
@@ -134,7 +143,36 @@ data class ProjectileEntity(
     var life: Float = 3.0f,
     val damage: Int = 5,
     val color: Int = 0xFFFF6D00.toInt(),
-    val fromPlayer: Boolean = false
+    val fromPlayer: Boolean = false,
+    val size: Float = 0.28f,
+    val isGravityPulse: Boolean = false
+)
+
+data class ThrowableEntity(
+    val itemId: String,
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    var rotX: Float = 0f,
+    var rotY: Float = 0f,
+    var rotZ: Float = 0f,
+    val spinX: Float = 0f,
+    val spinY: Float = 0f,
+    val spinZ: Float = 0f,
+    var bouncesLeft: Int = 2,
+    val breaksOnSettle: Boolean = true,
+    var settled: Boolean = false,
+    var settleTimer: Float = 0.42f,
+    val radius: Float = 4.5f,
+    val damage: Int = 6,
+    val primaryColor: Int = 0xFFFF9F1C.toInt(),
+    val accentColor: Int = 0xFFF8FAFC.toInt(),
+    val isBottle: Boolean = true,
+    val isOrb: Boolean = false,
+    var life: Float = 6.5f
 )
 
 data class ParticleEntity(
@@ -190,7 +228,26 @@ data class HudSnapshot(
     val biomeName: String = "Plains",
     val playerX: Int = 0,
     val playerY: Int = 40,
-    val playerZ: Int = 0
+    val playerZ: Int = 0,
+    val fastMode: Boolean = false,
+    val flyMode: Boolean = false,
+    val noclipMode: Boolean = false,
+    val interactRange: Float = 5.5f,
+    val entityCount: Int = 0,
+    val targetBlockLight: Int = 15,
+    val worldSeed: Long = 133742L,
+    val yawDeg: Float = 0f,
+    val pitchDeg: Float = 0f,
+    val heldItemId: String = "",
+    val heldItemName: String = "",
+    val isHeldBlaster: Boolean = false,
+    val isHeldThrowable: Boolean = false,
+    val isHeldSpecialUsable: Boolean = false,
+    val heldClipAmmo: Int = 0,
+    val heldClipMax: Int = 0,
+    val reserveAmmoCount: Int = 0,
+    val isReloading: Boolean = false,
+    val reloadProgress: Float = 0f
 ) {
     val dayPhaseLabel: String get() = DayNightAtmosphere.computePhase(dayTimeNormalized).label
     val isNight: Boolean get() = DayNightAtmosphere.computePhase(dayTimeNormalized).isNight
@@ -210,6 +267,10 @@ interface SimulationCallbacks {
     fun onOpenUpgradeForge()
     fun onVerityWardenDefeated() {}
     fun onPokemonDefeated(dexNumber: Int) {}
+    fun onConsumeItem(itemId: String, qty: Int): Boolean = true
+    fun onConsumeSelectedSlot(qty: Int) {}
+    fun onWeaponToast(message: String) {}
+    fun onUseSpecialHeldItem() {}
 }
 
 class GameSimulation(
@@ -259,6 +320,9 @@ class GameSimulation(
     var sprintMode: Boolean = false
     var sneakMode: Boolean = false
     var flyMode: Boolean = false
+    var fastMode: Boolean = false
+    var noclipMode: Boolean = false
+    var interactRange: Float = 5.5f
     var thirdPersonCamera: Boolean = false
 
     var isMiningHeld: Boolean = false
@@ -294,11 +358,13 @@ class GameSimulation(
     val enemies = mutableListOf<EnemyEntity>()
     val primedTnts = mutableListOf<PrimedTntEntity>()
     val projectiles = mutableListOf<ProjectileEntity>()
+    val throwables = mutableListOf<ThrowableEntity>()
     val particles = mutableListOf<ParticleEntity>()
 
     fun snapshotEnemies(): List<EnemyEntity> = withPlatformLock(simLock) { enemies.map { it.copy() } }
     fun snapshotTnts(): List<PrimedTntEntity> = withPlatformLock(simLock) { primedTnts.map { it.copy() } }
     fun snapshotProjectiles(): List<ProjectileEntity> = withPlatformLock(simLock) { projectiles.map { it.copy() } }
+    fun snapshotThrowables(): List<ThrowableEntity> = withPlatformLock(simLock) { throwables.map { it.copy() } }
     fun snapshotParticles(): List<ParticleEntity> = withPlatformLock(simLock) { particles.map { it.copy() } }
 
     var currentHit: RaycastHit? = null
@@ -310,6 +376,11 @@ class GameSimulation(
     private var bossAbilityBanner: String? = null
     private var bossBannerTimer = 0f
     private var attackCooldownTimer = 0f
+
+    private val weaponClips = HashMap<String, Int>()
+    private var reloadTimer = 0f
+    private var reloadTotalDuration = 1.0f
+    private var reloadingWeaponId: String? = null
 
     private val rng = Random(world.seed)
 
@@ -375,11 +446,14 @@ class GameSimulation(
         world = newWorld
         primedTnts.clear()
         projectiles.clear()
+        throwables.clear()
         particles.clear()
         bossAbilityBanner = null
         currentHit = null
         lastMinedCoord = null
         miningProgress = 0f
+        reloadingWeaponId = null
+        reloadTimer = 0f
         respawnOnStarterPad()
         spawnInitialMobs()
         audio.setEnvironment(world.planet.orderIndex, false)
@@ -388,6 +462,58 @@ class GameSimulation(
     fun addLookDelta(dx: Float, dy: Float) {
         yaw += dx * 0.0045f
         pitch = (pitch + dy * 0.0045f).coerceIn(-1.45f, 1.45f)
+    }
+
+    fun toggleFastMode(): Boolean {
+        fastMode = !fastMode
+        return fastMode
+    }
+
+    fun toggleNoclipMode(): Boolean {
+        noclipMode = !noclipMode
+        return noclipMode
+    }
+
+    fun cycleInteractRange(): Float {
+        interactRange = when {
+            interactRange < 8f -> 10.0f
+            interactRange < 13f -> 16.0f
+            else -> 5.5f
+        }
+        return interactRange
+    }
+
+    fun sampleMinimapColors(gridSize: Int = 33): IntArray {
+        val size = gridSize.coerceIn(9, 65)
+        val half = size / 2
+        val px = floor(playerX).toInt()
+        val pz = floor(playerZ).toInt()
+        val out = IntArray(size * size)
+        for (row in 0 until size) {
+            val wz = pz + (row - half)
+            for (col in 0 until size) {
+                val wx = px + (col - half)
+                val hint = world.findSurfaceHeight(wx, wz).coerceIn(1, PlanetWorld.CHUNK_HEIGHT - 2)
+                var surfaceBlock = BlockType.AIR
+                var surfaceY = hint
+                val topSearch = (hint + 12).coerceAtMost(PlanetWorld.CHUNK_HEIGHT - 2)
+                for (y in topSearch downTo 1) {
+                    val b = world.getBlock(wx, y, wz)
+                    if (b != BlockType.AIR) {
+                        surfaceBlock = b
+                        surfaceY = y
+                        break
+                    }
+                }
+                val baseColor = if (surfaceBlock == BlockType.AIR) world.planet.skyHorizonColor else surfaceBlock.primaryColor
+                val shade = (0.78f + (surfaceY - 34) * 0.025f).coerceIn(0.62f, 1.24f)
+                val r = (com.example.colorRed(baseColor) * shade).toInt().coerceIn(0, 255)
+                val g = (com.example.colorGreen(baseColor) * shade).toInt().coerceIn(0, 255)
+                val b = (com.example.colorBlue(baseColor) * shade).toInt().coerceIn(0, 255)
+                out[row * size + col] = com.example.argbColor(255, r, g, b)
+            }
+        }
+        return out
     }
 
     fun summonPlanetaryBoss() {
@@ -514,12 +640,13 @@ class GameSimulation(
     }
 
     fun triggerViewportTap() = withPlatformLock(simLock) {
-        val hitEnemy = findTargetedEnemy(4.5f)
+        val enemyRange = (interactRange - 0.5f).coerceAtLeast(4.5f)
+        val hitEnemy = findTargetedEnemy(enemyRange)
         if (hitEnemy != null) {
             triggerPrimaryAction()
             return@withPlatformLock
         }
-        val hit = currentHit ?: raycastBlock(5.5f)
+        val hit = currentHit ?: raycastBlock(interactRange)
         if (hit != null) {
             val block = world.getBlock(hit.x, hit.y, hit.z)
             if (tryInteractBlock(hit.x, hit.y, hit.z, block)) return@withPlatformLock
@@ -527,18 +654,213 @@ class GameSimulation(
         triggerPrimaryAction()
     }
 
+    fun getClipAmmo(itemId: String): Int {
+        val item = GameCatalog.getItem(itemId) ?: return 0
+        if (item.magazineSize <= 0) return 0
+        return weaponClips.getOrPut(itemId) { item.magazineSize }
+    }
+
+    fun getReserveAmmoForItem(itemId: String): Int {
+        val item = GameCatalog.getItem(itemId) ?: return 0
+        val ammoId = item.ammoItemId ?: return 0
+        if (gameMode == GameMode.CREATIVE) return 999
+        return profile.countItem(ammoId).toInt().coerceAtLeast(0)
+    }
+
+    fun reloadWeapon(): Boolean = withPlatformLock(simLock) {
+        val item = GameCatalog.getItem(heldItemId) ?: return@withPlatformLock false
+        if (!item.usesAmmo) return@withPlatformLock false
+        return@withPlatformLock startReloadInternal(item)
+    }
+
+    private fun startReloadInternal(item: com.example.data.GameItem): Boolean {
+        val maxClip = item.magazineSize
+        if (maxClip <= 0) return false
+        val curClip = getClipAmmo(item.id)
+        if (curClip >= maxClip) return false
+        if (reloadingWeaponId == item.id) return false
+
+        val ammoId = item.ammoItemId
+        val reserve = if (gameMode == GameMode.CREATIVE || ammoId == null) {
+            maxClip
+        } else {
+            profile.countItem(ammoId).toInt()
+        }
+        if (reserve <= 0) {
+            val ammoName = GameCatalog.getItem(ammoId ?: "")?.name ?: "Power Cells"
+            callbacks.onWeaponToast("Out of $ammoName! Craft more or grab from Creative.")
+            return false
+        }
+        reloadingWeaponId = item.id
+        reloadTotalDuration = item.reloadSeconds.coerceAtLeast(0.35f)
+        reloadTimer = reloadTotalDuration
+        audio.playReload()
+        return true
+    }
+
+    private fun fireBlasterInternal(item: com.example.data.GameItem) {
+        if (reloadingWeaponId == item.id) return
+        if (attackCooldownTimer > 0f) return
+        val curClip = getClipAmmo(item.id)
+        if (curClip <= 0) {
+            startReloadInternal(item)
+            return
+        }
+        weaponClips[item.id] = curClip - 1
+        swingAnim = 0.85f
+        attackCooldownTimer = (item.fireRateSeconds * attackCooldownMultiplier).coerceAtLeast(0.16f)
+
+        val dirX = sin(yaw) * cos(pitch)
+        val dirY = -sin(pitch)
+        val dirZ = -cos(yaw) * cos(pitch)
+        val rightX = cos(yaw)
+        val rightZ = sin(yaw)
+
+        val muzzleX = playerX + rightX * 0.28f + dirX * 0.72f
+        val muzzleY = playerY + 1.46f + dirY * 0.45f
+        val muzzleZ = playerZ + rightZ * 0.28f + dirZ * 0.72f
+
+        val boltColor = item.projectileColorArgb
+        val upgradeBonus = profile.upgradeLevelOf(UpgradeTrack.COMBAT) * 2
+        val dmg = (item.attackDamage + upgradeBonus).coerceAtLeast(4)
+
+        if (item.id == "weapon_nova_cannon") {
+            val offsets = floatArrayOf(-0.075f, 0.075f)
+            for (off in offsets) {
+                val sx = dirX + rightX * off
+                val sz = dirZ + rightZ * off
+                val len = sqrt(sx * sx + dirY * dirY + sz * sz).coerceAtLeast(0.01f)
+                projectiles.add(
+                    ProjectileEntity(
+                        x = muzzleX, y = muzzleY, z = muzzleZ,
+                        vx = (sx / len) * 24f, vy = (dirY / len) * 24f, vz = (sz / len) * 24f,
+                        life = 1.6f, damage = max(5, dmg - 1), color = boltColor, fromPlayer = true, size = 0.30f
+                    )
+                )
+            }
+        } else if (item.id == "weapon_gravity_launcher") {
+            projectiles.add(
+                ProjectileEntity(
+                    x = muzzleX, y = muzzleY, z = muzzleZ,
+                    vx = dirX * 20f, vy = dirY * 20f + 1.2f, vz = dirZ * 20f,
+                    life = 2.2f, damage = dmg, color = boltColor, fromPlayer = true, size = 0.44f,
+                    isGravityPulse = true
+                )
+            )
+        } else {
+            projectiles.add(
+                ProjectileEntity(
+                    x = muzzleX, y = muzzleY, z = muzzleZ,
+                    vx = dirX * 28f, vy = dirY * 28f, vz = dirZ * 28f,
+                    life = 1.9f, damage = dmg, color = boltColor, fromPlayer = true, size = 0.28f
+                )
+            )
+        }
+
+        spawnBlockParticles(muzzleX, muzzleY, muzzleZ, boltColor, 4)
+        audio.playBlaster()
+
+        if (curClip - 1 <= 0 && getReserveAmmoForItem(item.id) > 0) {
+            startReloadInternal(item)
+        }
+    }
+
+    fun triggerThrowHeldItem(): Boolean = withPlatformLock(simLock) {
+        val held = GameCatalog.getItem(heldItemId) ?: return@withPlatformLock false
+        if (!held.isThrowable) return@withPlatformLock false
+
+        swingAnim = 0.92f
+        callbacks.onConsumeSelectedSlot(1)
+
+        val dirX = sin(yaw) * cos(pitch)
+        val dirY = -sin(pitch)
+        val dirZ = -cos(yaw) * cos(pitch)
+        val rightX = cos(yaw)
+        val rightZ = sin(yaw)
+
+        val startX = playerX + rightX * 0.26f + dirX * 0.62f
+        val startY = playerY + 1.46f + dirY * 0.35f
+        val startZ = playerZ + rightZ * 0.26f + dirZ * 0.62f
+
+        val speed = if (held.id == "throw_smooth_stone") 15.5f else 13.5f
+        val upLift = if (held.id == "throw_smooth_stone") 2.8f else 3.8f
+        val isOrb = held.id == "throw_plasma_orb"
+        val isBottle = held.throwRotates && !isOrb
+        val accent = when (held.id) {
+            "throw_fizz_bottle" -> 0xFFDC2626.toInt()
+            "throw_potion_bottle" -> 0xFFA7F3D0.toInt()
+            "throw_plasma_orb" -> 0xFFFFFFFF.toInt()
+            else -> 0xFFCBD5E1.toInt()
+        }
+
+        throwables.add(
+            ThrowableEntity(
+                itemId = held.id,
+                x = startX,
+                y = startY,
+                z = startZ,
+                vx = dirX * speed,
+                vy = dirY * speed + upLift,
+                vz = dirZ * speed,
+                rotX = 0f,
+                rotY = yaw,
+                rotZ = 0f,
+                spinX = if (held.throwRotates) 9.8f else 0f,
+                spinY = if (held.throwRotates) 3.8f else 0f,
+                spinZ = if (held.throwRotates) 7.2f else 0f,
+                bouncesLeft = held.throwBounceCount,
+                breaksOnSettle = held.throwBreaksOnSettle,
+                radius = held.throwRadius,
+                damage = held.attackDamage,
+                primaryColor = held.colorArgb,
+                accentColor = accent,
+                isBottle = isBottle,
+                isOrb = isOrb
+            )
+        )
+        audio.playThrow()
+        return@withPlatformLock true
+    }
+
     fun triggerPrimaryAction() = withPlatformLock(simLock) {
+        val heldItem = GameCatalog.getItem(heldItemId)
+        if (heldItem != null && heldItem.toolType == ToolType.BLASTER) {
+            fireBlasterInternal(heldItem)
+            return@withPlatformLock
+        }
+
         swingAnim = 1.0f
+        val enemyRange = (interactRange - 0.5f).coerceAtLeast(4.5f)
         if (attackCooldownTimer <= 0f) {
-            val targetEnemy = findTargetedEnemy(4.5f)
+            val targetEnemy = findTargetedEnemy(enemyRange)
             if (targetEnemy != null) {
-                damageEnemy(targetEnemy, attackDamage)
-                attackCooldownTimer = 0.35f * attackCooldownMultiplier.coerceAtLeast(0.4f)
-                audio.playAttack()
+                val isBatonOrMallet = heldItem?.toolType == ToolType.BATON
+                val isMallet = heldItem?.id == "weapon_foam_mallet"
+                val kbSpeed = when {
+                    isMallet -> 12.5f
+                    isBatonOrMallet -> 9.5f
+                    else -> 5.8f
+                }
+                val kbUp = if (isBatonOrMallet) 4.4f else 2.4f
+                val dirX = sin(yaw)
+                val dirZ = -cos(yaw)
+                damageEnemy(
+                    enemy = targetEnemy,
+                    dmg = attackDamage,
+                    knockVx = dirX * kbSpeed,
+                    knockVy = kbUp,
+                    knockVz = dirZ * kbSpeed,
+                    reaction = if (isBatonOrMallet) NpcReactionState.STUNNED else NpcReactionState.SURPRISED,
+                    reactionDur = if (isBatonOrMallet) 2.5f else 0.9f,
+                    cartoonStars = isBatonOrMallet
+                )
+                val baseCd = heldItem?.fireRateSeconds?.takeIf { it > 0.1f } ?: 0.35f
+                attackCooldownTimer = baseCd * attackCooldownMultiplier.coerceAtLeast(0.4f)
+                if (isBatonOrMallet) audio.playCartoonBonk() else audio.playAttack()
                 return@withPlatformLock
             }
         }
-        val hit = raycastBlock(5.5f)
+        val hit = raycastBlock(interactRange)
         if (hit != null) {
             val block = world.getBlock(hit.x, hit.y, hit.z)
             if (gameMode == GameMode.CREATIVE || block.hardness <= 0.4f) {
@@ -555,11 +877,25 @@ class GameSimulation(
 
     fun triggerPlaceOrInteract() = withPlatformLock(simLock) {
         swingAnim = 0.7f
+        val heldItem = GameCatalog.getItem(heldItemId)
+        if (heldItem != null && heldItem.isThrowable) {
+            val hit = currentHit ?: raycastBlock(interactRange)
+            if (hit != null) {
+                val targetBlock = world.getBlock(hit.x, hit.y, hit.z)
+                if (tryInteractBlock(hit.x, hit.y, hit.z, targetBlock)) return@withPlatformLock
+            }
+            triggerThrowHeldItem()
+            return@withPlatformLock
+        }
+        if (heldItemId == "MED_SPRAY") {
+            callbacks.onUseSpecialHeldItem()
+            return@withPlatformLock
+        }
         if (heldItemCategory == ItemCategory.FOOD && gameMode != GameMode.CREATIVE && hunger < 20) {
             callbacks.onEatHeldItem()
             return@withPlatformLock
         }
-        val hit = currentHit ?: raycastBlock(5.5f) ?: return@withPlatformLock
+        val hit = currentHit ?: raycastBlock(interactRange) ?: return@withPlatformLock
         val targetBlock = world.getBlock(hit.x, hit.y, hit.z)
         if (tryInteractBlock(hit.x, hit.y, hit.z, targetBlock)) return@withPlatformLock
 
@@ -778,9 +1114,41 @@ class GameSimulation(
         if (isRedstoneRelated(block)) evaluateRedstoneNow()
     }
 
-    private fun damageEnemy(enemy: EnemyEntity, dmg: Int) {
+    private fun applyReactionAndKnockback(
+        enemy: EnemyEntity,
+        knockVx: Float,
+        knockVy: Float,
+        knockVz: Float,
+        reaction: NpcReactionState,
+        reactionDur: Float,
+        cartoonStars: Boolean
+    ) {
+        enemy.vx = (enemy.vx + knockVx).coerceIn(-16f, 16f)
+        enemy.vy = max(enemy.vy, knockVy.coerceIn(0f, 9f))
+        enemy.vz = (enemy.vz + knockVz).coerceIn(-16f, 16f)
+        if (reaction != NpcReactionState.NORMAL && reactionDur > 0f) {
+            enemy.reactionState = reaction
+            enemy.reactionTimer = max(enemy.reactionTimer, reactionDur)
+        }
+        if (cartoonStars) {
+            spawnBlockParticles(enemy.x, enemy.y + 1.7f * enemy.scale, enemy.z, 0xFFFACC15.toInt(), 8)
+            spawnBlockParticles(enemy.x, enemy.y + 1.4f * enemy.scale, enemy.z, 0xFF38BDF8.toInt(), 5)
+        }
+    }
+
+    private fun damageEnemy(
+        enemy: EnemyEntity,
+        dmg: Int,
+        knockVx: Float = 0f,
+        knockVy: Float = 0f,
+        knockVz: Float = 0f,
+        reaction: NpcReactionState = NpcReactionState.NORMAL,
+        reactionDur: Float = 0f,
+        cartoonStars: Boolean = false
+    ) {
         enemy.hp -= dmg
         enemy.hitFlashTimer = 0.25f
+        applyReactionAndKnockback(enemy, knockVx, knockVy, knockVz, reaction, reactionDur, cartoonStars)
         spawnBlockParticles(enemy.x, enemy.y + 1f, enemy.z, enemy.accentColor, 6)
         if (enemy.hp <= 0) {
             enemies.remove(enemy)
@@ -902,13 +1270,43 @@ class GameSimulation(
         }
         if (swingAnim > 0f) swingAnim = (swingAnim - dt * 4.5f).coerceAtLeast(0f)
 
+        // Active blaster reload timer
+        val reloadingId = reloadingWeaponId
+        if (reloadingId != null) {
+            if (heldItemId != reloadingId) {
+                reloadingWeaponId = null
+                reloadTimer = 0f
+            } else {
+                reloadTimer -= dt
+                if (reloadTimer <= 0f) {
+                    val reloadItem = GameCatalog.getItem(reloadingId)
+                    if (reloadItem != null && reloadItem.magazineSize > 0) {
+                        val cur = getClipAmmo(reloadItem.id)
+                        val need = (reloadItem.magazineSize - cur).coerceAtLeast(0)
+                        val ammoId = reloadItem.ammoItemId
+                        val loaded = if (gameMode == GameMode.CREATIVE || ammoId == null) {
+                            need
+                        } else {
+                            val avail = profile.countItem(ammoId).toInt().coerceAtLeast(0)
+                            val take = min(need, avail)
+                            if (take > 0 && callbacks.onConsumeItem(ammoId, take)) take else 0
+                        }
+                        weaponClips[reloadItem.id] = (cur + loaded).coerceAtMost(reloadItem.magazineSize)
+                        audio.playCraft()
+                    }
+                    reloadingWeaponId = null
+                    reloadTimer = 0f
+                }
+            }
+        }
+
         dayTime = (dayTime + dt * 0.003f) % 1.0f
 
         updatePlayerMovement(dt)
         world.ensureChunksAround(playerX, playerZ, 2)
 
         // Raycast & sustained mining
-        val hit = raycastBlock(5.5f)
+        val hit = raycastBlock(interactRange)
         currentHit = hit
         val targetBlock = if (hit != null) world.getBlock(hit.x, hit.y, hit.z) else BlockType.AIR
         if (isMiningHeld && hit != null && targetBlock != BlockType.AIR && targetBlock != BlockType.WATER) {
@@ -976,6 +1374,13 @@ class GameSimulation(
 
         val activeBoss = enemies.firstOrNull { it.isBoss }
         val biome = world.getBiomeAt(floor(playerX).toInt(), floor(playerZ).toInt())
+        val targetLight = if (hit != null) world.getBlockLight(hit.placeX, hit.placeY, hit.placeZ) else 15
+        val yawDeg = (((yaw * 180f / PI.toFloat()) % 360f) + 360f) % 360f
+        val pitchDeg = (pitch * 180f / PI.toFloat())
+        val heldItemDef = GameCatalog.getItem(heldItemId)
+        val isBlaster = heldItemDef?.toolType == ToolType.BLASTER
+        val isReloadingNow = isBlaster && reloadingWeaponId == heldItemId && reloadTotalDuration > 0f
+        val relProg = if (isReloadingNow) (1f - reloadTimer / reloadTotalDuration).coerceIn(0f, 1f) else 0f
 
         return HudSnapshot(
             health = health,
@@ -1000,7 +1405,26 @@ class GameSimulation(
             biomeName = biome.displayName,
             playerX = floor(playerX).toInt(),
             playerY = floor(playerY).toInt(),
-            playerZ = floor(playerZ).toInt()
+            playerZ = floor(playerZ).toInt(),
+            fastMode = fastMode,
+            flyMode = flyMode,
+            noclipMode = noclipMode,
+            interactRange = interactRange,
+            entityCount = enemies.size + projectiles.size + throwables.size + primedTnts.size,
+            targetBlockLight = targetLight,
+            worldSeed = world.seed,
+            yawDeg = yawDeg,
+            pitchDeg = pitchDeg,
+            heldItemId = heldItemId,
+            heldItemName = heldItemDef?.name ?: "",
+            isHeldBlaster = isBlaster,
+            isHeldThrowable = heldItemDef?.isThrowable == true,
+            isHeldSpecialUsable = heldItemId == "MED_SPRAY",
+            heldClipAmmo = if (isBlaster && heldItemDef != null) getClipAmmo(heldItemDef.id) else 0,
+            heldClipMax = if (isBlaster) (heldItemDef?.magazineSize ?: 0) else 0,
+            reserveAmmoCount = if (isBlaster && heldItemDef != null) getReserveAmmoForItem(heldItemDef.id) else 0,
+            isReloading = isReloadingNow,
+            reloadProgress = relProg
         )
     }
 
@@ -1016,7 +1440,8 @@ class GameSimulation(
 
     private fun updatePlayerMovement(dt: Float) {
         val baseSpeed = if (sprintMode) 6.8f else if (sneakMode) 2.5f else 4.8f
-        val speed = baseSpeed * moveSpeedBonusMultiplier * (if (flyMode) 1.55f else 1f)
+        val fastMult = if (fastMode) 1.9f else 1f
+        val speed = baseSpeed * moveSpeedBonusMultiplier * (if (flyMode) 1.55f else 1f) * fastMult
         val fwdX = sin(yaw)
         val fwdZ = -cos(yaw)
         val rightX = cos(yaw)
@@ -1026,13 +1451,25 @@ class GameSimulation(
         playerVz = (rightZ * moveInputX + fwdZ * moveInputY) * speed
 
         if (abs(playerVx) > 0.05f || abs(playerVz) > 0.05f) {
-            walkAnim = (walkAnim + dt * 9f) % (2f * PI.toFloat())
+            walkAnim = (walkAnim + dt * 9f * (if (fastMode) 1.35f else 1f)) % (2f * PI.toFloat())
+        }
+
+        if (noclipMode) {
+            playerVy = when {
+                jumpPressed -> 7.0f * fastMult
+                flyDownPressed -> -7.0f * fastMult
+                else -> 0f
+            }
+            playerX += playerVx * dt
+            playerY = (playerY + playerVy * dt).coerceIn(2f, 120f)
+            playerZ += playerVz * dt
+            return
         }
 
         if (flyMode) {
             playerVy = when {
-                jumpPressed -> 6.5f
-                flyDownPressed -> -6.5f
+                jumpPressed -> 6.5f * fastMult
+                flyDownPressed -> -6.5f * fastMult
                 else -> 0f
             }
             playerX += playerVx * dt
@@ -1116,71 +1553,242 @@ class GameSimulation(
             }
         }
 
-        // Enemies & Special Abilities
+        // Enemies, Knockback, Arcade Reactions & Special Abilities
         for (e in enemies.toList()) {
             if (e.hitFlashTimer > 0f) e.hitFlashTimer = (e.hitFlashTimer - dt).coerceAtLeast(0f)
             if (e.attackCooldown > 0f) e.attackCooldown = (e.attackCooldown - dt).coerceAtLeast(0f)
 
+            if (e.reactionTimer > 0f) {
+                e.reactionTimer = (e.reactionTimer - dt).coerceAtLeast(0f)
+                if (e.reactionTimer <= 0f) {
+                    e.reactionState = NpcReactionState.NORMAL
+                }
+            }
+
+            // Knockback velocity integration & friction
+            if (abs(e.vx) > 0.02f || abs(e.vz) > 0.02f || abs(e.vy) > 0.02f) {
+                val nkx = e.x + e.vx * dt
+                val nkz = e.z + e.vz * dt
+                if (!world.getBlock(floor(nkx).toInt(), floor(e.y + 0.4f).toInt(), floor(e.z).toInt()).solid) e.x = nkx
+                if (!world.getBlock(floor(e.x).toInt(), floor(e.y + 0.4f).toInt(), floor(nkz).toInt()).solid) e.z = nkz
+                e.y += e.vy * dt
+                e.vy -= 18f * world.planet.gravity * dt
+                val damp = max(0f, 1f - 6.2f * dt)
+                e.vx *= damp
+                e.vz *= damp
+            }
+
             val dx = playerX - e.x
             val dz = playerZ - e.z
-            val dist = sqrt(dx * dx + dz * dz)
+            val dist = sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
 
-            if (e.hostile && dist in 0.5f..28f) {
-                e.yaw = atan2(dx, -dz)
-                if (dist > 1.8f) {
-                    val spd = if (e.isBoss) 2.5f else 2.0f
-                    e.x += (dx / dist) * spd * dt
-                    e.z += (dz / dist) * spd * dt
-                    e.walkCycle = (e.walkCycle + dt * 6f) % (2f * PI.toFloat())
-                }
-                val gy = world.findSurfaceHeight(floor(e.x).toInt(), floor(e.z).toInt()) + 1f
-                e.y += (gy - e.y) * (dt * 6f).coerceIn(0f, 1f)
-
-                if (dist < 2.1f && e.attackCooldown <= 0f) {
-                    e.attackCooldown = 1.25f
-                    applyPlayerDamage(e.damage)
-                }
-
-                // Special Ranged Abilities (Verity Warden Sonic Boom / Boss blasts)
-                e.abilityTimer -= dt
-                if (e.abilityTimer <= 0f && dist <= 20f) {
-                    if (e.kind == MobKind.VERITY_WARDEN) {
-                        e.abilityTimer = 3.5f
-                        val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
-                        projectiles.add(
-                            ProjectileEntity(
-                                x = e.x, y = e.y + 1.5f * e.scale, z = e.z,
-                                vx = (dx / len) * 16f, vy = 0f, vz = (dz / len) * 16f,
-                                life = 2.0f, damage = 7, color = 0xFF00F5D4.toInt(), fromPlayer = false
-                            )
-                        )
-                        audio.playBossRoar()
-                    } else if (
-                        e.isBoss ||
-                        e.kind == MobKind.BLAZE_SENTINEL ||
-                        e.kind == MobKind.SOLAR_SERAPH ||
-                        e.kind == MobKind.ENDER_POKEMON ||
-                        e.kind == MobKind.SULFUR_WRAITH ||
-                        e.kind == MobKind.GALE_SPARK ||
-                        e.kind == MobKind.CRYO_WRAITH ||
-                        e.kind == MobKind.FROST_SHADE ||
-                        e.kind == MobKind.TRIDENT_GUARD
-                    ) {
-                        e.abilityTimer = 4.2f
-                        val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
-                        projectiles.add(
-                            ProjectileEntity(
-                                x = e.x, y = e.y + 1.2f * e.scale, z = e.z,
-                                vx = (dx / len) * 12f, vy = 0f, vz = (dz / len) * 12f,
-                                life = 2.5f, damage = max(4, e.damage - 2), color = e.accentColor, fromPlayer = false
+            when (e.reactionState) {
+                NpcReactionState.STUNNED -> {
+                    e.yaw += sin(dayTime * 180f) * 3.5f * dt
+                    if (rng.nextFloat() < dt * 4.5f) {
+                        particles.add(
+                            ParticleEntity(
+                                x = e.x + (rng.nextFloat() - 0.5f) * 0.5f,
+                                y = e.y + 1.85f * e.scale,
+                                z = e.z + (rng.nextFloat() - 0.5f) * 0.5f,
+                                vx = (rng.nextFloat() - 0.5f) * 1.1f,
+                                vy = 1.4f,
+                                vz = (rng.nextFloat() - 0.5f) * 1.1f,
+                                life = 0.45f, maxLife = 0.45f, color = 0xFFFACC15.toInt(), size = 0.14f
                             )
                         )
                     }
                 }
+                NpcReactionState.FLEEING -> {
+                    e.yaw = atan2(-dx, dz)
+                    val fleeSpd = if (e.isBoss) 2.2f else 3.4f
+                    val fx = e.x - (dx / dist) * fleeSpd * dt
+                    val fz = e.z - (dz / dist) * fleeSpd * dt
+                    if (!world.getBlock(floor(fx).toInt(), floor(e.y + 0.5f).toInt(), floor(fz).toInt()).solid) {
+                        e.x = fx
+                        e.z = fz
+                        e.walkCycle = (e.walkCycle + dt * 10f) % (2f * PI.toFloat())
+                    }
+                }
+                NpcReactionState.SURPRISED -> {
+                    e.yaw = atan2(dx, -dz)
+                }
+                NpcReactionState.NORMAL -> {
+                    if (e.hostile && dist in 0.5f..28f) {
+                        e.yaw = atan2(dx, -dz)
+                        if (dist > 1.8f) {
+                            val spd = if (e.isBoss) 2.5f else 2.0f
+                            e.x += (dx / dist) * spd * dt
+                            e.z += (dz / dist) * spd * dt
+                            e.walkCycle = (e.walkCycle + dt * 6f) % (2f * PI.toFloat())
+                        }
+
+                        if (dist < 2.1f && e.attackCooldown <= 0f) {
+                            e.attackCooldown = 1.25f
+                            applyPlayerDamage(e.damage)
+                        }
+
+                        // Special Ranged Abilities (Verity Warden Sonic Boom / Boss blasts)
+                        e.abilityTimer -= dt
+                        if (e.abilityTimer <= 0f && dist <= 20f) {
+                            if (e.kind == MobKind.VERITY_WARDEN) {
+                                e.abilityTimer = 3.5f
+                                val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
+                                projectiles.add(
+                                    ProjectileEntity(
+                                        x = e.x, y = e.y + 1.5f * e.scale, z = e.z,
+                                        vx = (dx / len) * 16f, vy = 0f, vz = (dz / len) * 16f,
+                                        life = 2.0f, damage = 7, color = 0xFF00F5D4.toInt(), fromPlayer = false
+                                    )
+                                )
+                                audio.playBossRoar()
+                            } else if (
+                                e.isBoss ||
+                                e.kind == MobKind.BLAZE_SENTINEL ||
+                                e.kind == MobKind.SOLAR_SERAPH ||
+                                e.kind == MobKind.ENDER_POKEMON ||
+                                e.kind == MobKind.SULFUR_WRAITH ||
+                                e.kind == MobKind.GALE_SPARK ||
+                                e.kind == MobKind.CRYO_WRAITH ||
+                                e.kind == MobKind.FROST_SHADE ||
+                                e.kind == MobKind.TRIDENT_GUARD
+                            ) {
+                                e.abilityTimer = 4.2f
+                                val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
+                                projectiles.add(
+                                    ProjectileEntity(
+                                        x = e.x, y = e.y + 1.2f * e.scale, z = e.z,
+                                        vx = (dx / len) * 12f, vy = 0f, vz = (dz / len) * 12f,
+                                        life = 2.5f, damage = max(4, e.damage - 2), color = e.accentColor, fromPlayer = false
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val gy = world.findSurfaceHeight(floor(e.x).toInt(), floor(e.z).toInt()) + 1f
+            if (e.y <= gy) {
+                e.y += (gy - e.y) * (dt * 9f).coerceIn(0f, 1f)
+                if (e.vy < 0f) e.vy = 0f
+            } else if (abs(e.vy) < 0.05f) {
+                e.y += (gy - e.y) * (dt * 6f).coerceIn(0f, 1f)
             }
         }
 
-        // Projectiles
+        // Throwable Objects (Curved flight, rotation, bounce, settle & cartoon shatter + NPC reactions)
+        val tIter = throwables.iterator()
+        while (tIter.hasNext()) {
+            val t = tIter.next()
+            t.life -= dt
+            if (t.life <= 0f) {
+                tIter.remove()
+                continue
+            }
+            if (!t.settled) {
+                t.vy -= (16f * world.planet.gravity).coerceAtLeast(5.5f) * dt
+                t.rotX += t.spinX * dt
+                t.rotY += t.spinY * dt
+                t.rotZ += t.spinZ * dt
+
+                val nx = t.x + t.vx * dt
+                if (isSolidBlockAt(nx, t.y, t.z)) {
+                    t.vx = -t.vx * 0.52f
+                    t.bouncesLeft--
+                    audio.playMineHit()
+                } else {
+                    t.x = nx
+                }
+
+                val nz = t.z + t.vz * dt
+                if (isSolidBlockAt(t.x, t.y, nz)) {
+                    t.vz = -t.vz * 0.52f
+                    t.bouncesLeft--
+                    audio.playMineHit()
+                } else {
+                    t.z = nz
+                }
+
+                val ny = t.y + t.vy * dt
+                if (isSolidBlockAt(t.x, ny, t.z)) {
+                    if (t.vy < 0f) {
+                        if (t.bouncesLeft > 0 && abs(t.vy) > 2.2f) {
+                            t.bouncesLeft--
+                            t.vy = abs(t.vy) * 0.46f
+                            t.vx *= 0.68f
+                            t.vz *= 0.68f
+                            audio.playMineHit()
+                            spawnBlockParticles(t.x, t.y + 0.08f, t.z, t.primaryColor, 3)
+                            alertNearbyNpcs(
+                                t.x, t.y, t.z,
+                                radius = t.radius * 0.65f,
+                                damage = 0,
+                                knockScale = 2.5f,
+                                reaction = NpcReactionState.SURPRISED,
+                                duration = 1.4f
+                            )
+                        } else {
+                            t.settled = true
+                            t.vx = 0f; t.vy = 0f; t.vz = 0f
+                            if (t.isBottle) {
+                                t.rotX = 1.45f
+                                t.rotZ = 0.3f
+                            }
+                            t.settleTimer = if (t.breaksOnSettle) 0.36f else 2.0f
+                        }
+                    } else {
+                        t.vy = -t.vy * 0.4f
+                    }
+                } else {
+                    t.y = ny
+                }
+
+                // Check direct hit with NPC in flight
+                val hitNpc = enemies.firstOrNull { e ->
+                    val dx = e.x - t.x
+                    val dy = (e.y + 0.9f * e.scale) - t.y
+                    val dz = e.z - t.z
+                    dx * dx + dy * dy + dz * dz < (0.75f * e.scale + 0.38f) * (0.75f * e.scale + 0.38f)
+                }
+                if (hitNpc != null) {
+                    val hLen = sqrt(t.vx * t.vx + t.vz * t.vz).coerceAtLeast(0.1f)
+                    val kScale = if (t.itemId == "throw_smooth_stone") 9.5f else 7.2f
+                    damageEnemy(
+                        enemy = hitNpc,
+                        dmg = t.damage,
+                        knockVx = (t.vx / hLen) * kScale,
+                        knockVy = 3.8f,
+                        knockVz = (t.vz / hLen) * kScale,
+                        reaction = NpcReactionState.STUNNED,
+                        reactionDur = 2.4f,
+                        cartoonStars = true
+                    )
+                    if (t.breaksOnSettle) {
+                        shatterThrowable(t)
+                        tIter.remove()
+                    } else {
+                        t.vx = -t.vx * 0.35f
+                        t.vz = -t.vz * 0.35f
+                        t.vy = 2.6f
+                        t.bouncesLeft = min(t.bouncesLeft, 1)
+                        audio.playCartoonBonk()
+                    }
+                }
+            } else {
+                t.settleTimer -= dt
+                if (t.settleTimer <= 0f) {
+                    if (t.breaksOnSettle) {
+                        shatterThrowable(t)
+                    } else {
+                        spawnBlockParticles(t.x, t.y + 0.1f, t.z, t.primaryColor, 4)
+                    }
+                    tIter.remove()
+                }
+            }
+        }
+
+        // Projectiles (Blasters & Boss Bolts)
         val pIter = projectiles.iterator()
         while (pIter.hasNext()) {
             val p = pIter.next()
@@ -1188,7 +1796,39 @@ class GameSimulation(
             p.y += p.vy * dt
             p.z += p.vz * dt
             p.life -= dt
-            if (!p.fromPlayer) {
+
+            if (isSolidBlockAt(p.x, p.y, p.z)) {
+                spawnBlockParticles(p.x, p.y, p.z, p.color, 6)
+                pIter.remove()
+                continue
+            }
+
+            if (p.fromPlayer) {
+                val hitNpc = enemies.firstOrNull { e ->
+                    val dx = e.x - p.x
+                    val dy = (e.y + 0.9f * e.scale) - p.y
+                    val dz = e.z - p.z
+                    dx * dx + dy * dy + dz * dz < (0.85f * e.scale + p.size) * (0.85f * e.scale + p.size)
+                }
+                if (hitNpc != null) {
+                    val spd = sqrt(p.vx * p.vx + p.vz * p.vz).coerceAtLeast(0.1f)
+                    val kbForce = if (p.isGravityPulse) 11.5f else 6.8f
+                    val kbUp = if (p.isGravityPulse) 6.2f else 2.5f
+                    damageEnemy(
+                        enemy = hitNpc,
+                        dmg = p.damage,
+                        knockVx = (p.vx / spd) * kbForce,
+                        knockVy = kbUp,
+                        knockVz = (p.vz / spd) * kbForce,
+                        reaction = if (p.isGravityPulse) NpcReactionState.STUNNED else NpcReactionState.SURPRISED,
+                        reactionDur = if (p.isGravityPulse) 2.5f else 1.2f,
+                        cartoonStars = true
+                    )
+                    spawnBlockParticles(p.x, p.y, p.z, p.color, 8)
+                    pIter.remove()
+                    continue
+                }
+            } else {
                 val dx = p.x - playerX
                 val dz = p.z - playerZ
                 val dy = p.y - (playerY + 1f)
@@ -1211,6 +1851,55 @@ class GameSimulation(
             pt.vy -= 9f * dt
             pt.life -= dt
             if (pt.life <= 0f) ptIter.remove()
+        }
+    }
+
+    private fun isSolidBlockAt(x: Float, y: Float, z: Float): Boolean {
+        val by = floor(y).toInt()
+        if (by <= 0) return true
+        if (by >= PlanetWorld.CHUNK_HEIGHT) return false
+        return world.getBlock(floor(x).toInt(), by, floor(z).toInt()).solid
+    }
+
+    private fun shatterThrowable(t: ThrowableEntity) {
+        audio.playBottleBreak()
+        spawnBlockParticles(t.x, t.y + 0.15f, t.z, t.primaryColor, 10)
+        spawnBlockParticles(t.x, t.y + 0.25f, t.z, 0xFFF8FAFC.toInt(), 6)
+        if (t.isOrb) {
+            spawnBlockParticles(t.x, t.y + 0.35f, t.z, 0xFFFACC15.toInt(), 8)
+        }
+        val areaDmg = if (t.isOrb) max(6, t.damage - 2) else 3
+        val areaReaction = if (t.isOrb) NpcReactionState.STUNNED else NpcReactionState.FLEEING
+        val areaKnock = if (t.isOrb) 9.5f else 5.5f
+        alertNearbyNpcs(t.x, t.y, t.z, t.radius, areaDmg, areaKnock, areaReaction, duration = 2.8f)
+    }
+
+    private fun alertNearbyNpcs(
+        cx: Float,
+        cy: Float,
+        cz: Float,
+        radius: Float,
+        damage: Int,
+        knockScale: Float,
+        reaction: NpcReactionState,
+        duration: Float
+    ) {
+        val r2 = radius * radius
+        for (e in enemies.toList()) {
+            val dx = e.x - cx
+            val dz = e.z - cz
+            val dy = e.y - cy
+            val d2 = dx * dx + dy * dy * 0.4f + dz * dz
+            if (d2 <= r2) {
+                val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.15f)
+                val kvx = (dx / len) * knockScale
+                val kvz = (dz / len) * knockScale
+                if (damage > 0) {
+                    damageEnemy(e, damage, kvx, 3.0f, kvz, reaction, duration, cartoonStars = true)
+                } else {
+                    applyReactionAndKnockback(e, kvx, 2.0f, kvz, reaction, duration, cartoonStars = false)
+                }
+            }
         }
     }
 }

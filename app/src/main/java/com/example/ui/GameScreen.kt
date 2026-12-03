@@ -3,9 +3,11 @@ package com.example.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -29,16 +32,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Gavel
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
@@ -58,6 +63,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -65,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,10 +83,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,6 +114,8 @@ import com.example.ui.theme.SpaceVoid
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.CosmoViewModel
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private enum class ActiveModal {
@@ -127,11 +144,30 @@ fun GameScreen(viewModel: CosmoViewModel) {
     val spaceMapTrigger by viewModel.openSpaceMapTrigger.collectAsStateWithLifecycle()
     val upgradeForgeTrigger by viewModel.openUpgradeForgeTrigger.collectAsStateWithLifecycle()
     val isLoadingWorld by viewModel.isLoadingWorld.collectAsStateWithLifecycle()
+    val debugEnabled by viewModel.debugEnabled.collectAsStateWithLifecycle()
+    val minimapEnabled by viewModel.minimapEnabled.collectAsStateWithLifecycle()
+    val chatLogEnabled by viewModel.chatLogEnabled.collectAsStateWithLifecycle()
+    val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
 
     var activeModal by remember { mutableStateOf(ActiveModal.NONE) }
+    var chatOpen by remember { mutableStateOf(false) }
+    var chatInput by remember { mutableStateOf("") }
+    var minimapBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var sprintActive by remember { mutableStateOf(viewModel.simulation.sprintMode) }
     var sneakActive by remember { mutableStateOf(viewModel.simulation.sneakMode) }
     var lastJumpTapMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(minimapEnabled, activeModal, profile.activePlanetId) {
+        if (!minimapEnabled || activeModal != ActiveModal.NONE) return@LaunchedEffect
+        val size = 33
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        while (minimapEnabled && activeModal == ActiveModal.NONE) {
+            val colors = viewModel.simulation.sampleMinimapColors(size)
+            bmp.setPixels(colors, 0, size, 0, 0, size, size)
+            minimapBitmap = bmp.asImageBitmap()
+            delay(260L)
+        }
+    }
 
     DisposableEffect(context) {
         val window = context.findHostActivity()?.window
@@ -180,10 +216,10 @@ fun GameScreen(viewModel: CosmoViewModel) {
     }
 
     BackHandler {
-        if (activeModal != ActiveModal.NONE) {
-            activeModal = ActiveModal.NONE
-        } else {
-            activeModal = ActiveModal.PAUSE
+        when {
+            chatOpen -> chatOpen = false
+            activeModal != ActiveModal.NONE -> activeModal = ActiveModal.NONE
+            else -> activeModal = ActiveModal.PAUSE
         }
     }
 
@@ -256,48 +292,113 @@ fun GameScreen(viewModel: CosmoViewModel) {
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            // TOP-LEFT: Dimension, Biome, Coordinates, Day/Night Phase
-            Surface(
-                color = SpaceAbyss.copy(alpha = 0.72f),
-                shape = RoundedCornerShape(10.dp),
+            // TOP-LEFT: Debug Telemetry / Planet Info + Minetest Chat Log
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .border(1.dp, SpaceBorder, RoundedCornerShape(10.dp))
+                    .widthIn(max = 260.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = when {
-                                isNight -> Icons.Default.NightsStay
-                                isTwilight -> Icons.Default.WbTwilight
-                                else -> Icons.Default.WbSunny
-                            },
-                            contentDescription = "Time of day: $dayPhaseLabel",
-                            tint = when {
-                                isNight -> CosmoViolet
-                                isTwilight -> Color(0xFFFF8A47)
-                                else -> SolarAmber
-                            },
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "${activePlanet.name} • ${hud.biomeName} • $dayPhaseLabel",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = activePlanet.themeAccent
-                        )
+                if (debugEnabled) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                            Text(
+                                text = "Cosmo Block • ${activePlanet.name} ($dayPhaseLabel)",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "XYZ: ${hud.playerX}, ${hud.playerY}, ${hud.playerZ} | Yaw ${hud.yawDeg.roundToInt()}°",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                color = Color(0xFFE2E8F0)
+                            )
+                            Text(
+                                text = "Node: ${hud.targetBlockName ?: "Air"} (L:${hud.targetBlockLight}) • Ent:${hud.entityCount}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                color = Color(0xFFE2E8F0)
+                            )
+                            Text(
+                                text = "Biome: ${hud.biomeName} | Seed: ${hud.worldSeed}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                color = Color(0xFFCBD5E1)
+                            )
+                            Text(
+                                text = "Fly:${if (hud.flyMode) "ON" else "OFF"} Fast:${if (hud.fastMode) "ON" else "OFF"} Noclip:${if (hud.noclipMode) "ON" else "OFF"} R:${hud.interactRange.toInt()}m",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                color = EmeraldBio
+                            )
+                        }
                     }
-                    Text(
-                        text = "Pos: ${hud.playerX}, ${hud.playerY}, ${hud.playerZ} • ${if (isCreative) "Creative" else "Survival"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                    if (hud.hazardActive) {
-                        Text(
-                            "HAZARD: Equip Nether/Starforged Suit!",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CrimsonAlert
-                        )
+                } else {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.56f),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = when {
+                                        isNight -> Icons.Default.NightsStay
+                                        isTwilight -> Icons.Default.WbTwilight
+                                        else -> Icons.Default.WbSunny
+                                    },
+                                    contentDescription = "Time of day: $dayPhaseLabel",
+                                    tint = when {
+                                        isNight -> CosmoViolet
+                                        isTwilight -> Color(0xFFFF8A47)
+                                        else -> SolarAmber
+                                    },
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "${activePlanet.name} • ${hud.biomeName} • $dayPhaseLabel",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = activePlanet.themeAccent
+                                )
+                            }
+                            Text(
+                                text = "Pos: ${hud.playerX}, ${hud.playerY}, ${hud.playerZ} • ${if (isCreative) "Creative" else "Survival"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                            if (hud.hazardActive) {
+                                Text(
+                                    "HAZARD: Equip Nether/Starforged Suit!",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CrimsonAlert
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (chatLogEnabled && chatMessages.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        chatMessages.takeLast(5).forEach { msg ->
+                            Text(
+                                text = msg,
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                color = Color.White
+                            )
+                        }
                     }
                 }
             }
@@ -365,106 +466,207 @@ fun GameScreen(viewModel: CosmoViewModel) {
                 }
             }
 
-            // TOP-RIGHT: Quick Menu & Utility Icons (Minecraft top HUD bar style)
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            // TOP-RIGHT: Quick Utility Icons + Live Minimap Radar
+            Column(
+                modifier = Modifier.align(Alignment.TopEnd),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                HudIconButton(Icons.Default.Construction, "Crafting", CosmoViolet, "hud_crafting_button") {
-                    activeModal = ActiveModal.CRAFTING_TABLE
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    HudIconButton(Icons.Default.Construction, "Crafting", CosmoViolet, "hud_crafting_button") {
+                        activeModal = ActiveModal.CRAFTING_TABLE
+                    }
+                    HudIconButton(Icons.Default.AutoAwesome, "Upgrade Forge", CosmoCyan, "hud_upgrade_button") {
+                        activeModal = ActiveModal.UPGRADE_FORGE
+                    }
+                    HudIconButton(Icons.Default.Public, "Dimensions", SolarAmber, "hud_planets_button") {
+                        activeModal = ActiveModal.PLANETS
+                    }
+                    HudIconButton(Icons.Default.Flag, "Advancements", EmeraldBio, "hud_missions_button") {
+                        activeModal = ActiveModal.MISSIONS
+                    }
+                    HudIconButton(
+                        icon = Icons.Default.Cameraswitch,
+                        contentDesc = "Toggle Camera",
+                        tint = if (profile.thirdPersonCamera) CosmoCyan else TextPrimary,
+                        testTag = "hud_camera_button",
+                        onClick = { viewModel.toggleCameraMode() }
+                    )
+                    HudIconButton(
+                        icon = Icons.Default.Flight,
+                        contentDesc = "Toggle Flight",
+                        tint = if (hud.flyMode) CosmoCyan else TextPrimary,
+                        testTag = "hud_fly_button",
+                        onClick = { viewModel.toggleFlyMode() }
+                    )
+                    HudIconButton(
+                        icon = Icons.Default.Pets,
+                        contentDesc = "Ender Poké-Team (All 1,025)",
+                        tint = CosmoViolet,
+                        testTag = "hud_pokedex_button",
+                        onClick = { activeModal = ActiveModal.ENDER_POKEDEX }
+                    )
+                    HudIconButton(
+                        icon = Icons.Default.GraphicEq,
+                        contentDesc = "Summon Verity Warden",
+                        tint = Color(0xFF00F5D4),
+                        testTag = "hud_warden_button",
+                        onClick = { viewModel.summonVerityWarden() }
+                    )
+                    HudIconButton(
+                        icon = Icons.Default.Warning,
+                        contentDesc = "Summon Boss",
+                        tint = CrimsonAlert,
+                        testTag = "hud_boss_button",
+                        onClick = { viewModel.summonBoss() }
+                    )
+                    HudIconButton(
+                        icon = Icons.Default.Pause,
+                        contentDesc = "Pause Game",
+                        tint = Color.White,
+                        testTag = "hud_pause_button",
+                        onClick = { activeModal = ActiveModal.PAUSE }
+                    )
                 }
-                HudIconButton(Icons.Default.AutoAwesome, "Upgrade Forge", CosmoCyan, "hud_upgrade_button") {
-                    activeModal = ActiveModal.UPGRADE_FORGE
+
+                if (minimapEnabled && minimapBitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .background(Color(0xE6161920), RoundedCornerShape(2.dp))
+                            .border(2.dp, Color(0xFF555A66), RoundedCornerShape(2.dp))
+                            .padding(2.dp)
+                            .testTag("hud_minimap"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = minimapBitmap!!,
+                            contentDescription = "Terrain Minimap",
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val scaleX = size.width / 33f
+                            val scaleZ = size.height / 33f
+                            val px = viewModel.simulation.playerX
+                            val pz = viewModel.simulation.playerZ
+                            for (e in viewModel.simulation.enemies) {
+                                val dx = e.x - px
+                                val dz = e.z - pz
+                                if (kotlin.math.abs(dx) <= 15f && kotlin.math.abs(dz) <= 15f) {
+                                    drawRect(
+                                        color = if (e.isBoss) Color(0xFFFF00FF) else Color(0xFFFF4B5C),
+                                        topLeft = Offset(cx + dx * scaleX - 2f, cy + dz * scaleZ - 2f),
+                                        size = Size(4f, 4f)
+                                    )
+                                }
+                            }
+                            rotate(degrees = hud.yawDeg, pivot = Offset(cx, cy)) {
+                                val arrow = Path().apply {
+                                    moveTo(cx, cy - 6f)
+                                    lineTo(cx + 4.5f, cy + 5f)
+                                    lineTo(cx - 4.5f, cy + 5f)
+                                    close()
+                                }
+                                drawPath(arrow, color = Color.White)
+                            }
+                        }
+                        Text(
+                            text = "N",
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(2.dp)
+                        )
+                    }
                 }
-                HudIconButton(Icons.Default.Public, "Dimensions", SolarAmber, "hud_planets_button") {
-                    activeModal = ActiveModal.PLANETS
-                }
-                HudIconButton(Icons.Default.Flag, "Advancements", EmeraldBio, "hud_missions_button") {
-                    activeModal = ActiveModal.MISSIONS
-                }
-                HudIconButton(
-                    icon = Icons.Default.Cameraswitch,
-                    contentDesc = "Toggle Camera",
-                    tint = if (profile.thirdPersonCamera) CosmoCyan else TextPrimary,
-                    testTag = "hud_camera_button",
-                    onClick = { viewModel.toggleCameraMode() }
-                )
-                HudIconButton(
-                    icon = Icons.Default.Flight,
-                    contentDesc = "Toggle Flight",
-                    tint = if (viewModel.simulation.flyMode) CosmoCyan else TextPrimary,
-                    testTag = "hud_fly_button",
-                    onClick = { viewModel.toggleFlyMode() }
-                )
-                HudIconButton(
-                    icon = Icons.Default.Pets,
-                    contentDesc = "Ender Poké-Team (All 1,025)",
-                    tint = CosmoViolet,
-                    testTag = "hud_pokedex_button",
-                    onClick = { activeModal = ActiveModal.ENDER_POKEDEX }
-                )
-                HudIconButton(
-                    icon = Icons.Default.GraphicEq,
-                    contentDesc = "Summon Verity Warden",
-                    tint = Color(0xFF00F5D4),
-                    testTag = "hud_warden_button",
-                    onClick = { viewModel.summonVerityWarden() }
-                )
-                HudIconButton(
-                    icon = Icons.Default.Warning,
-                    contentDesc = "Summon Boss",
-                    tint = CrimsonAlert,
-                    testTag = "hud_boss_button",
-                    onClick = { viewModel.summonBoss() }
-                )
-                HudIconButton(
-                    icon = Icons.Default.Pause,
-                    contentDesc = "Pause Game",
-                    tint = TextPrimary,
-                    testTag = "hud_pause_button",
-                    onClick = { activeModal = ActiveModal.PAUSE }
-                )
             }
 
-            // BOTTOM-LEFT: Classic Minecraft Crosshair D-Pad + Sneak Center + Sprint Toggle above
+            // TOP-CENTER CHAT BAR OVERLAY (When opened via Pause -> Chat)
+            if (chatOpen) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 48.dp)
+                        .widthIn(max = 420.dp)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                        .padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = chatInput,
+                        onValueChange = { chatInput = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                "Chat or /help, /fly, /fast, /noclip, /range, /time",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color.White,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
+                        )
+                    )
+                    IconButton(
+                        onClick = {
+                            viewModel.sendChatMessageOrCommand(chatInput)
+                            chatInput = ""
+                            chatOpen = false
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White)
+                    }
+                    IconButton(
+                        onClick = { chatOpen = false },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Close Chat", tint = Color.White)
+                    }
+                }
+            }
+
+            // BOTTOM-LEFT: Analog Touch Joystick + Sprint Toggle (kept clear of bottom hotbar)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(bottom = 2.dp),
+                    .padding(bottom = 52.dp),
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                HudIconButton(
-                    icon = Icons.Default.DirectionsRun,
-                    contentDesc = "Sprint",
-                    tint = if (sprintActive) EmeraldBio else TextPrimary,
-                    testTag = "hud_sprint_button",
-                    onClick = {
-                        viewModel.toggleSprint()
-                        sprintActive = viewModel.simulation.sprintMode
-                        sneakActive = viewModel.simulation.sneakMode
-                    }
-                )
-
-                MinecraftDPad(
-                    sneakActive = sneakActive,
-                    onMove = { ix, iy ->
-                        viewModel.simulation.moveInputX = ix
-                        viewModel.simulation.moveInputY = iy
-                    },
-                    onDoubleTapForward = {
-                        if (!viewModel.simulation.sprintMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    HudIconButton(
+                        icon = Icons.Default.DirectionsRun,
+                        contentDesc = "Sprint",
+                        tint = if (sprintActive) EmeraldBio else TextPrimary,
+                        testTag = "hud_sprint_button",
+                        onClick = {
                             viewModel.toggleSprint()
                             sprintActive = viewModel.simulation.sprintMode
                             sneakActive = viewModel.simulation.sneakMode
                         }
-                    },
-                    onToggleSneak = {
-                        viewModel.toggleSneak()
-                        sneakActive = viewModel.simulation.sneakMode
-                        sprintActive = viewModel.simulation.sprintMode
+                    )
+                }
+
+                TouchJoystick(
+                    onMove = { ix, iy ->
+                        viewModel.simulation.moveInputX = ix
+                        viewModel.simulation.moveInputY = iy
                     }
                 )
             }
@@ -510,16 +712,16 @@ fun GameScreen(viewModel: CosmoViewModel) {
                     )
                 }
 
-                // 9-Slot Hotbar + [...] Inventory Button
+                // Minetest-style 9-Slot Hotbar + [...] Inventory Button
                 Surface(
-                    color = Color(0xE0181C24),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.border(1.5.dp, Color(0xFF5A6270), RoundedCornerShape(8.dp))
+                    color = Color(0xE8161920),
+                    shape = RoundedCornerShape(2.dp),
+                    modifier = Modifier.border(1.dp, Color(0xFF0C0D10), RoundedCornerShape(2.dp))
                 ) {
                     Row(
                         modifier = Modifier
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -529,13 +731,13 @@ fun GameScreen(viewModel: CosmoViewModel) {
 
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (selected) Color(0xFF384152) else Color(0xFF1E2430))
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (selected) Color(0xFF444C5C) else Color(0xFF242831))
                                     .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) Color.White else Color(0xFF474E5B),
-                                        shape = RoundedCornerShape(4.dp)
+                                        width = if (selected) 2.dp else 1.5.dp,
+                                        color = if (selected) Color.White else Color(0xFF4B515E),
+                                        shape = RoundedCornerShape(2.dp)
                                     )
                                     .clickable { viewModel.selectHotbarSlot(i) }
                                     .testTag("hotbar_slot_$i"),
@@ -545,7 +747,7 @@ fun GameScreen(viewModel: CosmoViewModel) {
                                     MinecraftItemIcon(
                                         itemId = slot.itemId,
                                         contentDescription = GameCatalog.getItem(slot.itemId)?.name ?: slot.itemId,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                     val countLabel = if (isCreative && slot.count > 1) "∞"
                                     else if (slot.count > 1) "${slot.count}"
@@ -553,12 +755,12 @@ fun GameScreen(viewModel: CosmoViewModel) {
                                     if (countLabel.isNotEmpty()) {
                                         Text(
                                             text = countLabel,
-                                            fontSize = 8.sp,
+                                            fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)
-                                                .background(SpaceVoid.copy(alpha = 0.68f), RoundedCornerShape(2.dp))
+                                                .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(1.dp))
                                                 .padding(horizontal = 2.dp)
                                         )
                                     }
@@ -569,25 +771,30 @@ fun GameScreen(viewModel: CosmoViewModel) {
                         Spacer(Modifier.width(2.dp))
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFF283040))
-                                .border(1.dp, CosmoCyan.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFF2D323E))
+                                .border(1.5.dp, Color(0xFF666D7A), RoundedCornerShape(2.dp))
                                 .clickable { activeModal = ActiveModal.INVENTORY }
                                 .testTag("hud_inventory_button"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Backpack, contentDescription = "Inventory", tint = CosmoCyan, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "...",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
                 }
             }
 
-            // BOTTOM-RIGHT: Classic Minecraft Jump, Fly Down, Break/Attack & Place/Use/Eat Buttons
+            // BOTTOM-RIGHT: Action Buttons positioned above Hotbar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(bottom = 2.dp),
+                    .padding(bottom = 52.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -620,12 +827,111 @@ fun GameScreen(viewModel: CosmoViewModel) {
                     )
                 }
 
-                // Action Row: Mine/Attack + Place/Use/Eat
+                if (hud.isHeldBlaster) {
+                    Surface(
+                        color = SpaceVoid.copy(alpha = 0.84f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .border(
+                                1.dp,
+                                if (hud.isReloading) SolarAmber else CosmoCyan.copy(alpha = 0.8f),
+                                RoundedCornerShape(6.dp)
+                            )
+                            .testTag("hud_ammo_panel")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            val reserveLabel = if (isCreative) "∞" else "${hud.reserveAmmoCount}"
+                            Text(
+                                text = if (hud.isReloading) {
+                                    "RELOADING ${(hud.reloadProgress * 100).roundToInt()}%"
+                                } else {
+                                    "AMMO ${hud.heldClipAmmo}/${hud.heldClipMax} • $reserveLabel RES"
+                                },
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hud.isReloading) SolarAmber else if (hud.heldClipAmmo <= 1) CrimsonAlert else CosmoCyan
+                            )
+                            if (hud.isReloading) {
+                                Spacer(Modifier.height(2.dp))
+                                LinearProgressIndicator(
+                                    progress = { hud.reloadProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .width(96.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp)),
+                                    color = SolarAmber,
+                                    trackColor = SpacePanel
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Contextual Combat / Throwable Row (Reload / Throw / Special Heal)
+                if (hud.isHeldBlaster || hud.isHeldThrowable || hud.isHeldSpecialUsable) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (hud.isHeldThrowable) {
+                            MinecraftActionButton(
+                                icon = Icons.AutoMirrored.Filled.Send,
+                                label = "THROW",
+                                contentDesc = "Throw Item",
+                                containerColor = Color(0xCC1E3A5F),
+                                borderColor = SolarAmber,
+                                iconTint = SolarAmber,
+                                testTag = "action_throw",
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clickable { viewModel.triggerThrow() }
+                            )
+                        }
+                        if (hud.isHeldBlaster) {
+                            MinecraftActionButton(
+                                icon = Icons.Default.Refresh,
+                                label = "RELOAD",
+                                contentDesc = "Reload Weapon",
+                                containerColor = Color(0xCC243044),
+                                borderColor = if (hud.isReloading) SolarAmber else CosmoCyan,
+                                iconTint = if (hud.isReloading) SolarAmber else CosmoCyan,
+                                testTag = "action_reload",
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clickable { viewModel.reloadWeapon() }
+                            )
+                        }
+                        if (hud.isHeldSpecialUsable) {
+                            MinecraftActionButton(
+                                icon = Icons.Default.Favorite,
+                                label = "HEAL",
+                                contentDesc = "Use Insta-Heal Spray",
+                                containerColor = Color(0xCC133B2E),
+                                borderColor = EmeraldBio,
+                                iconTint = EmeraldBio,
+                                testTag = "action_use_special",
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clickable { viewModel.useSpecialHeldItem() }
+                            )
+                        }
+                    }
+                }
+
+                // Action Row: Fire/Attack/Mine + Place/Throw/Use/Eat
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Hold-to-Mine / Tap-to-Attack
+                    val isWeapon = heldItem?.category == ItemCategory.WEAPON
+                    val primaryIcon = if (hud.isHeldBlaster) Icons.Default.AutoAwesome else Icons.Default.Gavel
+                    val primaryLabel = when {
+                        hud.isHeldBlaster -> "FIRE"
+                        isWeapon -> "HIT"
+                        else -> "MINE"
+                    }
+                    // Hold-to-Mine / Tap-to-Attack / Fire Blaster
                     MinecraftActionButton(
-                        icon = Icons.Default.Gavel,
-                        contentDesc = "Mine or Attack",
+                        icon = primaryIcon,
+                        label = primaryLabel,
+                        contentDesc = "Fire, Attack, or Mine",
                         containerColor = Color(0xB8323846),
                         borderColor = CrimsonAlert.copy(alpha = 0.85f),
                         iconTint = Color.White,
@@ -643,14 +949,27 @@ fun GameScreen(viewModel: CosmoViewModel) {
                             }
                     )
 
-                    // Place Block / Interact / Eat Food
+                    // Place Block / Interact / Throw / Eat Food / Heal
                     val isFood = heldItem?.category == ItemCategory.FOOD
+                    val secondaryIcon = when {
+                        hud.isHeldThrowable -> Icons.AutoMirrored.Filled.Send
+                        isFood -> Icons.Default.Restaurant
+                        hud.isHeldSpecialUsable -> Icons.Default.Favorite
+                        else -> Icons.Default.Build
+                    }
+                    val secondaryLabel = when {
+                        hud.isHeldThrowable -> "THROW"
+                        isFood -> "EAT"
+                        hud.isHeldSpecialUsable -> "HEAL"
+                        else -> "USE"
+                    }
                     MinecraftActionButton(
-                        icon = if (isFood) Icons.Default.Restaurant else Icons.Default.Build,
-                        contentDesc = if (isFood) "Eat Food" else "Place or Use",
+                        icon = secondaryIcon,
+                        label = secondaryLabel,
+                        contentDesc = "Place, Throw, or Use",
                         containerColor = Color(0xB8323846),
-                        borderColor = if (isFood) SolarAmber else CosmoCyan,
-                        iconTint = if (isFood) SolarAmber else CosmoCyan,
+                        borderColor = if (isFood || hud.isHeldThrowable) SolarAmber else CosmoCyan,
+                        iconTint = if (isFood || hud.isHeldThrowable) SolarAmber else CosmoCyan,
                         testTag = "action_place_use",
                         modifier = Modifier
                             .size(50.dp)
@@ -660,7 +979,7 @@ fun GameScreen(viewModel: CosmoViewModel) {
 
                 // Jump (+ Double-Tap to Toggle Fly) and Flight Down
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (viewModel.simulation.flyMode) {
+                    if (hud.flyMode || hud.noclipMode) {
                         MinecraftActionButton(
                             icon = Icons.Default.KeyboardArrowDown,
                             contentDesc = "Fly Down",
@@ -817,13 +1136,39 @@ fun GameScreen(viewModel: CosmoViewModel) {
         )
         ActiveModal.PAUSE -> PauseModal(
             profile = profile,
-            onToggleMusic = viewModel::toggleMusic,
-            onToggleSfx = viewModel::toggleSfx,
-            onToggleCamera = viewModel::toggleCameraMode,
+            flyMode = hud.flyMode,
+            fastMode = hud.fastMode,
+            noclipMode = hud.noclipMode,
+            debugEnabled = debugEnabled,
+            interactRange = hud.interactRange,
+            minimapEnabled = minimapEnabled,
+            chatLogEnabled = chatLogEnabled,
+            onOpenChat = {
+                activeModal = ActiveModal.NONE
+                chatOpen = true
+            },
+            onOpenInventory = {
+                activeModal = ActiveModal.INVENTORY
+            },
+            onDropHeldItem = {
+                viewModel.dropSelectedHotbarItem(wholeStack = false)
+                activeModal = ActiveModal.NONE
+            },
             onSaveAndExit = {
                 activeModal = ActiveModal.NONE
                 viewModel.returnToMainMenu()
             },
+            onToggleFly = viewModel::toggleFlyMode,
+            onToggleFast = viewModel::toggleFastMode,
+            onToggleNoclip = viewModel::toggleNoclipMode,
+            onToggleDebug = viewModel::toggleDebugHud,
+            onToggleCamera = viewModel::toggleCameraMode,
+            onCycleRange = viewModel::cycleInteractRange,
+            onToggleMinimap = viewModel::toggleMinimap,
+            onToggleChatLog = viewModel::toggleChatLog,
+            onToggleGameMode = viewModel::setGameModeToggle,
+            onToggleMusic = viewModel::toggleMusic,
+            onToggleSfx = viewModel::toggleSfx,
             onDismiss = { activeModal = ActiveModal.NONE }
         )
         ActiveModal.NONE -> {}
@@ -838,7 +1183,8 @@ private fun MinecraftActionButton(
     borderColor: Color,
     iconTint: Color,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    label: String = ""
 ) {
     Box(
         modifier = modifier
@@ -849,193 +1195,93 @@ private fun MinecraftActionButton(
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDesc, tint = iconTint, modifier = Modifier.size(24.dp))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = contentDesc,
+                tint = iconTint,
+                modifier = Modifier.size(if (label.isNotEmpty()) 19.dp else 24.dp)
+            )
+            if (label.isNotEmpty()) {
+                Text(
+                    text = label,
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun MinecraftDPad(
-    sneakActive: Boolean,
-    onMove: (Float, Float) -> Unit,
-    onDoubleTapForward: () -> Unit,
-    onToggleSneak: () -> Unit
+private fun TouchJoystick(
+    onMove: (Float, Float) -> Unit
 ) {
-    var activeDirX by remember { mutableStateOf(0) }
-    var activeDirY by remember { mutableStateOf(0) }
-    var lastForwardTapMs by remember { mutableLongStateOf(0L) }
-
-    val cellSize = 38.dp
-    val padColor = Color(0x9E262B36)
-    val activeColor = Color(0xD04F5D75)
-    val borderColor = Color(0xCCA8B2C4)
-
-    fun updateFromPoint(x: Float, y: Float, width: Float, height: Float) {
-        val col = ((x / width) * 3f).toInt().coerceIn(0, 2) - 1   // -1 Left, 0 Center, +1 Right
-        val row = ((y / height) * 3f).toInt().coerceIn(0, 2) - 1  // -1 Up, 0 Center, +1 Down
-
-        if (col == 0 && row == 0) {
-            activeDirX = 0
-            activeDirY = 0
-            onMove(0f, 0f)
-        } else {
-            // Classic Minecraft diagonal support only on top corners (Forward-Left / Forward-Right)
-            val ix = if (row == 1 && col != 0) 0 else col
-            val iy = -row
-            activeDirX = ix
-            activeDirY = iy
-            onMove(ix.toFloat(), iy.toFloat())
-        }
-    }
+    var knobX by remember { mutableFloatStateOf(0f) }
+    var knobY by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = Modifier
-            .size(cellSize * 3)
+            .size(104.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.42f))
+            .border(2.dp, Color.White.copy(alpha = 0.36f), CircleShape)
             .testTag("minecraft_dpad")
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val w = size.width.toFloat().coerceAtLeast(1f)
-                    val h = size.height.toFloat().coerceAtLeast(1f)
-                    val col0 = ((down.position.x / w) * 3f).toInt().coerceIn(0, 2) - 1
-                    val row0 = ((down.position.y / h) * 3f).toInt().coerceIn(0, 2) - 1
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val maxR = size.width * 0.36f
 
-                    if (col0 == 0 && row0 == 0) {
-                        onToggleSneak()
-                        waitForUpOrCancellation()
-                        return@awaitEachGesture
+                    fun update(px: Float, py: Float) {
+                        val dx = px - cx
+                        val dy = py - cy
+                        val dist = hypot(dx, dy)
+                        val scale = if (dist > maxR && dist > 0.001f) maxR / dist else 1f
+                        knobX = dx * scale
+                        knobY = dy * scale
+                        onMove(
+                            (knobX / maxR).coerceIn(-1f, 1f),
+                            (-knobY / maxR).coerceIn(-1f, 1f)
+                        )
                     }
 
-                    if (col0 == 0 && row0 == -1) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastForwardTapMs < 290L) {
-                            onDoubleTapForward()
-                            lastForwardTapMs = 0L
-                        } else {
-                            lastForwardTapMs = now
-                        }
-                    }
-
-                    updateFromPoint(down.position.x, down.position.y, w, h)
+                    update(down.position.x, down.position.y)
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change == null || !change.pressed) {
-                            activeDirX = 0
-                            activeDirY = 0
+                            knobX = 0f
+                            knobY = 0f
                             onMove(0f, 0f)
                             break
                         }
                         change.consume()
-                        updateFromPoint(change.position.x, change.position.y, w, h)
+                        update(change.position.x, change.position.y)
                     }
                 }
-            }
-    ) {
-        Column {
-            // Row 0: [Forward-Left Diag], [Forward], [Forward-Right Diag]
-            Row {
-                val showTopCorners = activeDirY > 0
-                Box(
-                    modifier = Modifier
-                        .size(cellSize)
-                        .then(
-                            if (showTopCorners) {
-                                Modifier
-                                    .background(if (activeDirX < 0) activeColor else padColor.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                    .border(1.dp, borderColor.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                            } else Modifier
-                        )
-                )
-                DPadCell(
-                    icon = Icons.Default.KeyboardArrowUp,
-                    contentDesc = "Move Forward",
-                    active = activeDirY > 0 && activeDirX == 0,
-                    padColor = padColor,
-                    activeColor = activeColor,
-                    borderColor = borderColor,
-                    modifier = Modifier.size(cellSize)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(cellSize)
-                        .then(
-                            if (showTopCorners) {
-                                Modifier
-                                    .background(if (activeDirX > 0) activeColor else padColor.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                    .border(1.dp, borderColor.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                            } else Modifier
-                        )
-                )
-            }
-            // Row 1: [Left], [Center Sneak], [Right]
-            Row {
-                DPadCell(
-                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDesc = "Strafe Left",
-                    active = activeDirX < 0 && activeDirY == 0,
-                    padColor = padColor,
-                    activeColor = activeColor,
-                    borderColor = borderColor,
-                    modifier = Modifier.size(cellSize)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(cellSize)
-                        .background(if (sneakActive) SolarAmber.copy(alpha = 0.72f) else padColor, RoundedCornerShape(4.dp))
-                        .border(1.5.dp, if (sneakActive) Color.White else borderColor, RoundedCornerShape(4.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .border(2.dp, if (sneakActive) SpaceVoid else Color.White.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
-                    )
-                }
-                DPadCell(
-                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDesc = "Strafe Right",
-                    active = activeDirX > 0 && activeDirY == 0,
-                    padColor = padColor,
-                    activeColor = activeColor,
-                    borderColor = borderColor,
-                    modifier = Modifier.size(cellSize)
-                )
-            }
-            // Row 2: [Empty], [Backward], [Empty]
-            Row {
-                Spacer(Modifier.size(cellSize))
-                DPadCell(
-                    icon = Icons.Default.KeyboardArrowDown,
-                    contentDesc = "Move Backward",
-                    active = activeDirY < 0,
-                    padColor = padColor,
-                    activeColor = activeColor,
-                    borderColor = borderColor,
-                    modifier = Modifier.size(cellSize)
-                )
-                Spacer(Modifier.size(cellSize))
-            }
-        }
-    }
-}
-
-@Composable
-private fun DPadCell(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDesc: String,
-    active: Boolean,
-    padColor: Color,
-    activeColor: Color,
-    borderColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .background(if (active) activeColor else padColor, RoundedCornerShape(4.dp))
-            .border(1.5.dp, if (active) Color.White else borderColor, RoundedCornerShape(4.dp)),
+            },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDesc, tint = Color.White, modifier = Modifier.size(24.dp))
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(knobX.roundToInt(), knobY.roundToInt()) }
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.32f))
+                .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+        )
     }
 }
 

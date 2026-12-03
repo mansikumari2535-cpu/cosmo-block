@@ -121,6 +121,11 @@ class CosmoAudioEngine : CosmoAudioSink {
     override fun playBossRoar() = playTone(freqStart = 130f, freqEnd = 52f, durationMs = 380, volume = 0.45f, noiseMix = 0.3f)
     override fun playRocketLaunch() = playTone(freqStart = 95f, freqEnd = 420f, durationMs = 450, volume = 0.4f, noiseMix = 0.5f)
     override fun playLevelUp() = playChord(floatArrayOf(440f, 554.37f, 659.25f, 880f), durationMs = 320, volume = 0.35f)
+    override fun playBlaster() = playTone(freqStart = 960f, freqEnd = 220f, durationMs = 110, volume = 0.34f, noiseMix = 0.08f)
+    override fun playReload() = playChord(floatArrayOf(330f, 495f, 660f), durationMs = 150, volume = 0.26f)
+    override fun playThrow() = playTone(freqStart = 280f, freqEnd = 520f, durationMs = 95, volume = 0.28f, noiseMix = 0.12f)
+    override fun playBottleBreak() = playTone(freqStart = 1280f, freqEnd = 420f, durationMs = 160, volume = 0.36f, noiseMix = 0.65f)
+    override fun playCartoonBonk() = playTone(freqStart = 420f, freqEnd = 150f, durationMs = 140, volume = 0.38f)
 
     private fun playTone(
         freqStart: Float,

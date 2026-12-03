@@ -35,6 +35,7 @@ import com.example.floorDivInt
 import com.example.ui.ItemIconPixels
 import kotlin.js.JsExport
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -97,6 +98,10 @@ object CosmoWebBridge {
             sb.append("\"foodRestore\":${item.foodRestore},")
             sb.append("\"healRestore\":${item.healRestore},")
             sb.append("\"fuelTicks\":${item.fuelTicks},")
+            sb.append("\"magazineSize\":${item.magazineSize},")
+            sb.append("\"ammoItemId\":\"${escapeJson(item.ammoItemId ?: "")}\",")
+            sb.append("\"isThrowable\":${item.isThrowable},")
+            sb.append("\"fireRateSeconds\":${item.fireRateSeconds},")
             sb.append("\"colorHex\":\"${argbToCssHex(item.colorArgb)}\"")
             sb.append("}")
         }
@@ -207,6 +212,10 @@ object CosmoWebBridge {
     fun getBlockAtlasHeight(): Int = VoxelTextureAtlas.ATLAS_HEIGHT
     fun getBlockAtlasRgba(): ByteArray = VoxelTextureAtlas.buildAtlasRgbaBytes()
 
+    fun getItemAtlasWidth(): Int = ItemIconPixels.ATLAS_WIDTH
+    fun getItemAtlasHeight(): Int = ItemIconPixels.ATLAS_HEIGHT
+    fun getItemAtlasRgba(): ByteArray = ItemIconPixels.buildItemAtlasRgbaBytes()
+
     fun getMobAtlasSize(): Int = MobTextureAtlas.ATLAS_SIZE
     fun getMobAtlasRgba(): ByteArray = MobTextureAtlas.buildMobAtlasRgbaBytes()
 
@@ -269,6 +278,11 @@ class WebGameSession(
         override fun playBossRoar() = audioCallback("bossRoar", 0, false)
         override fun playRocketLaunch() = audioCallback("rocketLaunch", 0, false)
         override fun playLevelUp() = audioCallback("levelUp", 0, false)
+        override fun playBlaster() = audioCallback("blaster", 0, false)
+        override fun playReload() = audioCallback("reload", 0, false)
+        override fun playThrow() = audioCallback("throw", 0, false)
+        override fun playBottleBreak() = audioCallback("bottleBreak", 0, false)
+        override fun playCartoonBonk() = audioCallback("cartoonBonk", 0, false)
     }
 
     private val simCallbacks = object : SimulationCallbacks {
@@ -365,6 +379,32 @@ class WebGameSession(
         override fun onOpenChest() = uiEventCallback("modal", "CHEST")
         override fun onOpenSpaceMap() = uiEventCallback("modal", "PLANETS")
         override fun onOpenUpgradeForge() = uiEventCallback("modal", "UPGRADE_FORGE")
+
+        override fun onConsumeItem(itemId: String, qty: Int): Boolean {
+            if (profile.gameMode == GameMode.CREATIVE.name) return true
+            if (profile.countItem(itemId) < qty.toLong()) return false
+            profile = profile.consumeItem(itemId, qty)
+            syncHeldItemToSimulation()
+            profileDirty = true
+            uiEventCallback("profileChanged", getProfileJson())
+            return true
+        }
+
+        override fun onConsumeSelectedSlot(qty: Int) {
+            if (profile.gameMode == GameMode.CREATIVE.name) return
+            profile = profile.consumeFromSlot(selectedHotbarIndex, qty)
+            syncHeldItemToSimulation()
+            profileDirty = true
+            uiEventCallback("profileChanged", getProfileJson())
+        }
+
+        override fun onWeaponToast(message: String) {
+            uiEventCallback("toast", message)
+        }
+
+        override fun onUseSpecialHeldItem() {
+            useSpecialHeldItem()
+        }
     }
 
     private var world: PlanetWorld = PlanetWorld(GameCatalog.getPlanet(profile.activePlanetId), 133742L)
@@ -376,6 +416,7 @@ class WebGameSession(
     // Pre-allocated flat arrays for high-speed WebGL frame transfer
     // RenderEntity tuple: [kind(0=cube,1=texCube), x, y, z, sx, sy, sz, yaw, r, g, b, unlit, bodyU0, bodyV0, bodyU1, bodyV1, frontU0, frontV0, frontU1, frontV1] (20 floats)
     private val entityCubeList = ArrayList<Float>(1024)
+    private val throwableCubeList = ArrayList<Float>(256)
     private val firstPersonList = ArrayList<Float>(128)
 
     fun loadState(
@@ -561,14 +602,30 @@ class WebGameSession(
     // Entity batch format: 20 floats per cube:
     // [textured(0/1), x, y, z, sx, sy, sz, yawRad, r, g, b, unlit(0/1), bu0, bv0, bu1, bv1, fu0, fv0, fu1, fv1]
     fun getEntityCubesBuffer(): FloatArray = entityCubeList.toFloatArray()
+    fun getThrowablePartsBuffer(): FloatArray = throwableCubeList.toFloatArray()
 
     // First-person held item batch: same 20 floats per cube, drawn with projMatrix only (view=identity) + custom tilt rot
-    // Actually we return 21 floats with pitchDeg at end or compute vertices; even cleaner: return [x,y,z, sx,sy,sz, rotXdeg, rotYdeg, r,g,b] (11 floats per part)
     fun getFirstPersonPartsBuffer(): FloatArray = firstPersonList.toFloatArray()
 
     fun getTargetBlockCoords(): IntArray {
         val h = simulation.currentHit ?: return IntArray(0)
         return intArrayOf(h.x, h.y, h.z)
+    }
+
+    private fun pushThrowablePart(
+        wx: Float, wy: Float, wz: Float,
+        rxDeg: Float, ryDeg: Float, rzDeg: Float,
+        lx: Float, ly: Float, lz: Float,
+        sx: Float, sy: Float, sz: Float,
+        r: Float, g: Float, b: Float,
+        unlit: Boolean
+    ) {
+        throwableCubeList.add(wx); throwableCubeList.add(wy); throwableCubeList.add(wz)
+        throwableCubeList.add(rxDeg); throwableCubeList.add(ryDeg); throwableCubeList.add(rzDeg)
+        throwableCubeList.add(lx); throwableCubeList.add(ly); throwableCubeList.add(lz)
+        throwableCubeList.add(sx); throwableCubeList.add(sy); throwableCubeList.add(sz)
+        throwableCubeList.add(r); throwableCubeList.add(g); throwableCubeList.add(b)
+        throwableCubeList.add(if (unlit) 1f else 0f)
     }
 
     private fun pushEntityCube(
@@ -598,6 +655,7 @@ class WebGameSession(
 
     private fun buildEntityRenderList() {
         entityCubeList.clear()
+        throwableCubeList.clear()
         val drawer = MobCubeDrawer { x, y, z, sx, sy, sz, yawRad, bodyTileId, frontTileId, r, g, b, unlit ->
             pushEntityCube(x, y, z, sx, sy, sz, yawRad, bodyTileId, frontTileId, r, g, b, unlit)
         }
@@ -620,10 +678,31 @@ class WebGameSession(
         }
         for (p in simulation.snapshotProjectiles()) {
             pushEntityCube(
-                p.x, p.y, p.z, 0.30f, 0.16f, 0.45f, 0f, -1, -1,
+                p.x, p.y, p.z, p.size, p.size * 0.72f, p.size * 1.45f, 0f, -1, -1,
                 colorRed(p.color) / 255f, colorGreen(p.color) / 255f, colorBlue(p.color) / 255f,
                 unlit = true
             )
+        }
+        for (t in simulation.snapshotThrowables()) {
+            val rxDeg = t.rotX * 180f / PI.toFloat()
+            val ryDeg = t.rotY * 180f / PI.toFloat()
+            val rzDeg = t.rotZ * 180f / PI.toFloat()
+            val pr = colorRed(t.primaryColor) / 255f
+            val pg = colorGreen(t.primaryColor) / 255f
+            val pb = colorBlue(t.primaryColor) / 255f
+            val ar = colorRed(t.accentColor) / 255f
+            val ag = colorGreen(t.accentColor) / 255f
+            val ab = colorBlue(t.accentColor) / 255f
+            if (t.isBottle) {
+                pushThrowablePart(t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.21f, 0.34f, 0.21f, pr, pg, pb, false)
+                pushThrowablePart(t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0.22f, 0f, 0.11f, 0.13f, 0.11f, 0.85f, 0.94f, 1.0f, false)
+                pushThrowablePart(t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0.30f, 0f, 0.13f, 0.06f, 0.13f, ar, ag, ab, false)
+            } else if (t.isOrb) {
+                pushThrowablePart(t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.28f, 0.28f, 0.28f, pr, pg, pb, true)
+                pushThrowablePart(t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.15f, 0.15f, 0.15f, ar, ag, ab, true)
+            } else {
+                pushThrowablePart(t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.26f, 0.18f, 0.24f, pr, pg, pb, false)
+            }
         }
         for (pt in simulation.snapshotParticles()) {
             val s = pt.size * (pt.life / pt.maxLife).coerceIn(0.2f, 1f)
@@ -635,38 +714,260 @@ class WebGameSession(
         }
     }
 
+    // First-person held item batch: 20 floats per part:
+    // [texMode(0=solid,1=blockAtlas,2=itemAtlas), x,y,z, sx,sy,sz, rxDeg,ryDeg, r,g,b, topU0,topV0,topU1,topV1, sideU0,sideV0,sideU1,sideV1]
     private fun pushFirstPersonPart(
+        texMode: Float,
         x: Float, y: Float, z: Float,
         sx: Float, sy: Float, sz: Float,
         rxDeg: Float, ryDeg: Float,
-        r: Float, g: Float, b: Float
+        r: Float, g: Float, b: Float,
+        tu0: Float = 0f, tv0: Float = 0f, tu1: Float = 1f, tv1: Float = 1f,
+        su0: Float = tu0, sv0: Float = tv0, su1: Float = tu1, sv1: Float = tv1
     ) {
+        firstPersonList.add(texMode)
         firstPersonList.add(x); firstPersonList.add(y); firstPersonList.add(z)
         firstPersonList.add(sx); firstPersonList.add(sy); firstPersonList.add(sz)
         firstPersonList.add(rxDeg); firstPersonList.add(ryDeg)
         firstPersonList.add(r); firstPersonList.add(g); firstPersonList.add(b)
+        firstPersonList.add(tu0); firstPersonList.add(tv0); firstPersonList.add(tu1); firstPersonList.add(tv1)
+        firstPersonList.add(su0); firstPersonList.add(sv0); firstPersonList.add(su1); firstPersonList.add(sv1)
+    }
+
+    private fun pushLocalFirstPersonPart(
+        texMode: Float,
+        ax: Float, ay: Float, az: Float,
+        rxDeg: Float, ryDeg: Float,
+        lx: Float, ly: Float, lz: Float,
+        sx: Float, sy: Float, sz: Float,
+        r: Float, g: Float, b: Float,
+        tu0: Float = 0f, tv0: Float = 0f, tu1: Float = 1f, tv1: Float = 1f,
+        su0: Float = tu0, sv0: Float = tv0, su1: Float = tu1, sv1: Float = tv1
+    ) {
+        val rx = rxDeg * PI.toFloat() / 180f
+        val ry = ryDeg * PI.toFloat() / 180f
+        val y1 = ly * cos(rx) - lz * sin(rx)
+        val z1 = ly * sin(rx) + lz * cos(rx)
+        val wx = lx * cos(ry) + z1 * sin(ry)
+        val wz = -lx * sin(ry) + z1 * cos(ry)
+        pushFirstPersonPart(
+            texMode, ax + wx, ay + y1, az + wz,
+            sx, sy, sz, rxDeg, ryDeg, r, g, b,
+            tu0, tv0, tu1, tv1, su0, sv0, su1, sv1
+        )
     }
 
     private fun buildFirstPersonList() {
         firstPersonList.clear()
         val swing = sin(simulation.swingAnim * PI.toFloat())
-        val bob = sin(simulation.walkAnim) * 0.024f
+        val bobX = cos(simulation.walkAnim * 0.5f) * 0.015f
+        val bobY = sin(simulation.walkAnim) * 0.024f
+        val itemId = simulation.heldItemId
+
+        val sc = simulation.suitColor
+        val sr = (colorRed(sc) / 255f).coerceIn(0.18f, 0.92f)
+        val sg = (colorGreen(sc) / 255f).coerceIn(0.18f, 0.92f)
+        val sb = (colorBlue(sc) / 255f).coerceIn(0.24f, 0.98f)
+        // Warm Minetest-style skin tone for forearm/hand
+        val skinR = 0.87f
+        val skinG = 0.69f
+        val skinB = 0.54f
+
+        if (itemId.isBlank()) {
+            // Empty player arm + hand + suit sleeve cuff (never a block or stick)
+            val ax = 0.44f + bobX - swing * 0.16f
+            val ay = -0.34f + bobY - swing * 0.10f
+            val az = -0.60f - swing * 0.14f
+            val rx = -58f - swing * 38f
+            val ry = 22f + swing * 16f
+            // Forearm / hand
+            pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.06f, 0f, 0.14f, 0.30f, 0.14f, skinR, skinG, skinB)
+            // Sleeve cuff
+            pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.14f, 0f, 0.16f, 0.18f, 0.16f, sr, sg, sb)
+            return
+        }
+
+        val heldBlock = simulation.selectedBlock
+        val isFlatFixture = heldBlock == BlockType.TORCH ||
+            heldBlock == BlockType.REDSTONE_TORCH ||
+            heldBlock == BlockType.LEVER_OFF ||
+            heldBlock == BlockType.LEVER_ON ||
+            heldBlock == BlockType.REDSTONE_WIRE ||
+            heldBlock == BlockType.REDSTONE_WIRE_ON
+
         val hc = simulation.heldItemColor
         val hr = colorRed(hc) / 255f
         val hg = colorGreen(hc) / 255f
         val hb = colorBlue(hc) / 255f
 
-        when (simulation.heldItemCategory) {
-            ItemCategory.BLOCK -> {
-                pushFirstPersonPart(0.44f - swing * 0.14f, -0.34f + bob - swing * 0.16f, -0.72f, 0.26f, 0.26f, 0.26f, -14f, 24f - swing * 35f, hr, hg, hb)
+        when {
+            heldBlock != null && !isFlatFixture -> {
+                // Player hand peeking behind a real textured 3D voxel block
+                val ax = 0.45f + bobX - swing * 0.15f
+                val ay = -0.34f + bobY - swing * 0.16f
+                val az = -0.72f - swing * 0.08f
+                val topUv = VoxelTextureAtlas.getUVBounds(VoxelTextureAtlas.getTileId(heldBlock, VoxelTextureAtlas.BlockFace.TOP))
+                val sideUv = VoxelTextureAtlas.getUVBounds(VoxelTextureAtlas.getTileId(heldBlock, VoxelTextureAtlas.BlockFace.SOUTH))
+                pushFirstPersonPart(
+                    1f, ax, ay, az, 0.25f, 0.25f, 0.25f, -12f - swing * 24f, 26f - swing * 32f,
+                    1f, 1f, 1f,
+                    topUv.u0, topUv.v0, topUv.u1, topUv.v1,
+                    sideUv.u0, sideUv.v0, sideUv.u1, sideUv.v1
+                )
+                // Forearm holding block
+                pushLocalFirstPersonPart(0f, 0.56f + bobX - swing * 0.14f, -0.50f + bobY - swing * 0.12f, -0.52f, -54f - swing * 24f, 20f, 0f, 0f, 0f, 0.13f, 0.24f, 0.13f, skinR, skinG, skinB)
             }
-            ItemCategory.WEAPON -> {
-                pushFirstPersonPart(0.42f - swing * 0.14f, -0.36f + bob - swing * 0.16f, -0.68f, 0.07f, 0.18f, 0.07f, -24f - swing * 56f, 16f, 0.46f, 0.30f, 0.16f)
-                pushFirstPersonPart(0.42f - swing * 0.14f, -0.14f + bob - swing * 0.16f, -0.74f, 0.10f, 0.38f, 0.04f, -24f - swing * 56f, 16f, hr, hg, hb)
+            itemId == "STICK" || itemId == "BLAZE_ROD" -> {
+                val ax = 0.43f + bobX - swing * 0.14f
+                val ay = -0.32f + bobY - swing * 0.15f
+                val az = -0.66f - swing * 0.08f
+                val rx = -28f - swing * 52f
+                val ry = 18f + swing * 12f
+                val rr = if (itemId == "BLAZE_ROD") 1.0f else 0.55f
+                val rg = if (itemId == "BLAZE_ROD") 0.72f else 0.37f
+                val rb = if (itemId == "BLAZE_ROD") 0.10f else 0.20f
+                // Hand grip + slim single rod
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.03f, 0.11f, 0.14f, 0.11f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.04f, 0f, 0.055f, 0.42f, 0.055f, rr, rg, rb)
+            }
+            simulation.equippedToolType == ToolType.PICKAXE -> {
+                val ax = 0.43f + bobX - swing * 0.14f
+                val ay = -0.33f + bobY - swing * 0.15f
+                val az = -0.66f - swing * 0.08f
+                val rx = -24f - swing * 56f
+                val ry = 18f + swing * 14f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                // Wooden handle
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.055f, 0.36f, 0.055f, 0.52f, 0.35f, 0.19f)
+                // Curved 3-part pickaxe head
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.17f, 0f, 0.14f, 0.075f, 0.07f, hr, hg, hb)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.135f, -0.10f, 0.06f, 0.06f, 0.10f, hr * 0.92f, hg * 0.92f, hb * 0.92f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.135f, 0.10f, 0.06f, 0.06f, 0.10f, hr * 0.92f, hg * 0.92f, hb * 0.92f)
+            }
+            simulation.equippedToolType == ToolType.AXE -> {
+                val ax = 0.43f + bobX - swing * 0.14f
+                val ay = -0.33f + bobY - swing * 0.15f
+                val az = -0.66f - swing * 0.08f
+                val rx = -24f - swing * 56f
+                val ry = 18f + swing * 14f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.055f, 0.36f, 0.055f, 0.52f, 0.35f, 0.19f)
+                // Axe collar & forward crescent blade
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.14f, -0.02f, 0.075f, 0.11f, 0.10f, hr * 0.85f, hg * 0.85f, hb * 0.85f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.11f, -0.10f, 0.045f, 0.17f, 0.10f, hr, hg, hb)
+            }
+            simulation.equippedToolType == ToolType.SHOVEL -> {
+                val ax = 0.43f + bobX - swing * 0.14f
+                val ay = -0.34f + bobY - swing * 0.15f
+                val az = -0.66f - swing * 0.08f
+                val rx = -26f - swing * 52f
+                val ry = 18f + swing * 12f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.01f, 0f, 0.05f, 0.36f, 0.05f, 0.52f, 0.35f, 0.19f)
+                // Spade scoop head
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.21f, 0f, 0.12f, 0.15f, 0.045f, hr, hg, hb)
+            }
+            itemId == "weapon_foam_mallet" -> {
+                val ax = 0.43f + bobX - swing * 0.14f
+                val ay = -0.34f + bobY - swing * 0.16f
+                val az = -0.66f - swing * 0.08f
+                val rx = -22f - swing * 62f
+                val ry = 18f + swing * 12f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.055f, 0.36f, 0.055f, 0.55f, 0.37f, 0.20f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.21f, 0f, 0.18f, 0.17f, 0.28f, 0.92f, 0.22f, 0.22f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.21f, -0.14f, 0.19f, 0.18f, 0.04f, 0.98f, 0.80f, 0.08f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.21f, 0.14f, 0.19f, 0.18f, 0.04f, 0.98f, 0.80f, 0.08f)
+            }
+            simulation.equippedToolType == ToolType.BATON -> {
+                val ax = 0.43f + bobX - swing * 0.14f
+                val ay = -0.34f + bobY - swing * 0.15f
+                val az = -0.66f - swing * 0.08f
+                val rx = -24f - swing * 58f
+                val ry = 16f + swing * 14f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.02f, -0.14f, 0.02f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.09f, 0f, 0.06f, 0.16f, 0.06f, 0.15f, 0.18f, 0.24f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.14f, 0f, 0.055f, 0.36f, 0.055f, 0.75f, 0.82f, 0.90f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.32f, 0f, 0.085f, 0.08f, 0.085f, hr, hg, hb)
+            }
+            simulation.equippedToolType == ToolType.BLASTER -> {
+                val recoilZ = swing * 0.07f
+                val recoilRx = swing * 16f
+                val ax = 0.40f + bobX
+                val ay = -0.30f + bobY + swing * 0.04f
+                val az = -0.64f + recoilZ
+                val rx = -6f + recoilRx
+                val ry = 10f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.01f, -0.11f, 0.06f, 0.10f, 0.13f, 0.10f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.09f, 0.07f, 0.065f, 0.15f, 0.08f, 0.16f, 0.20f, 0.28f)
+                val bodyW = if (itemId == "weapon_gravity_launcher") 0.13f else 0.095f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.02f, -0.03f, bodyW, 0.11f, 0.34f, 0.26f, 0.32f, 0.42f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.04f, -0.18f, bodyW * 0.72f, 0.07f, 0.18f, 0.14f, 0.18f, 0.26f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.055f, -0.02f, bodyW * 0.65f, 0.045f, 0.18f, hr, hg, hb)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.04f, -0.27f, bodyW * 0.6f, 0.06f, 0.04f, hr, hg, hb)
+            }
+            itemId == "throw_fizz_bottle" || itemId == "throw_potion_bottle" -> {
+                val ax = 0.42f + bobX - swing * 0.12f
+                val ay = -0.32f + bobY - swing * 0.14f
+                val az = -0.64f - swing * 0.06f
+                val rx = -14f - swing * 32f
+                val ry = 18f - swing * 12f
+                val capR = if (itemId == "throw_fizz_bottle") 0.88f else 0.68f
+                val capG = if (itemId == "throw_fizz_bottle") 0.16f else 0.95f
+                val capB = if (itemId == "throw_fizz_bottle") 0.16f else 0.80f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.03f, -0.08f, 0.03f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.13f, 0.20f, 0.13f, hr, hg, hb)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.11f, 0f, 0.07f, 0.08f, 0.07f, 0.85f, 0.94f, 1.0f)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.16f, 0f, 0.085f, 0.04f, 0.085f, capR, capG, capB)
+            }
+            itemId == "throw_smooth_stone" -> {
+                val ax = 0.42f + bobX - swing * 0.12f
+                val ay = -0.33f + bobY - swing * 0.14f
+                val az = -0.64f - swing * 0.06f
+                val rx = -12f - swing * 30f
+                val ry = 22f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.03f, -0.09f, 0.04f, 0.12f, 0.12f, 0.12f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.01f, 0f, 0.16f, 0.11f, 0.15f, hr, hg, hb)
+            }
+            itemId == "throw_plasma_orb" -> {
+                val ax = 0.42f + bobX - swing * 0.12f
+                val ay = -0.32f + bobY - swing * 0.14f
+                val az = -0.64f - swing * 0.06f
+                val rx = -12f - swing * 28f
+                val ry = 24f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.03f, -0.09f, 0.04f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.02f, 0f, 0.16f, 0.16f, 0.16f, hr, hg, hb)
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.02f, 0f, 0.09f, 0.09f, 0.09f, 1f, 1f, 1f)
+            }
+            simulation.equippedToolType == ToolType.SWORD || simulation.heldItemCategory == ItemCategory.WEAPON -> {
+                val ax = 0.42f + bobX - swing * 0.14f
+                val ay = -0.34f + bobY - swing * 0.16f
+                val az = -0.66f - swing * 0.08f
+                val rx = -24f - swing * 58f
+                val ry = 16f + swing * 12f
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0.02f, -0.14f, 0.02f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                // Hilt
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.09f, 0f, 0.055f, 0.15f, 0.055f, 0.46f, 0.30f, 0.16f)
+                // Crossguard
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.01f, 0f, 0.19f, 0.045f, 0.075f, hr * 0.72f, hg * 0.72f, hb * 0.72f)
+                // Blade
+                pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.21f, 0f, 0.075f, 0.40f, 0.032f, hr, hg, hb)
             }
             else -> {
-                pushFirstPersonPart(0.42f - swing * 0.12f, -0.34f + bob - swing * 0.15f, -0.68f, 0.06f, 0.32f, 0.06f, -24f - swing * 52f, 18f, 0.48f, 0.32f, 0.18f)
-                pushFirstPersonPart(0.42f - swing * 0.12f, -0.18f + bob - swing * 0.15f, -0.72f, 0.19f, 0.12f, 0.07f, -24f - swing * 52f, 18f, hr, hg, hb)
+                // Any non-block item (Apple, Coal, Ingots, Diamond, Redstone, Flint & Steel, Armor, Suit) or flat fixture (Torch, Lever):
+                // Render textured 3D item sprite from ItemIconPixels atlas + holding hand
+                val ax = 0.43f + bobX - swing * 0.13f
+                val ay = -0.30f + bobY - swing * 0.14f
+                val az = -0.66f - swing * 0.07f
+                val rx = -14f - swing * 36f
+                val ry = 22f - swing * 18f
+                val uv = ItemIconPixels.getItemTileRect(itemId)
+                pushFirstPersonPart(
+                    2f, ax, ay, az, 0.22f, 0.22f, 0.035f, rx, ry,
+                    1f, 1f, 1f,
+                    uv.u0, uv.v0, uv.u1, uv.v1
+                )
+                pushLocalFirstPersonPart(0f, 0.54f + bobX - swing * 0.12f, -0.46f + bobY - swing * 0.12f, -0.54f, -54f - swing * 24f, 20f, 0f, 0f, 0f, 0.12f, 0.22f, 0.12f, skinR, skinG, skinB)
             }
         }
     }
@@ -682,6 +983,27 @@ class WebGameSession(
     fun addLookDelta(dx: Float, dy: Float) { simulation.addLookDelta(dx, dy) }
     fun triggerPrimaryAction() { simulation.triggerPrimaryAction() }
     fun triggerSecondaryAction() { simulation.triggerPlaceOrInteract() }
+    fun triggerThrow(): Boolean = simulation.triggerThrowHeldItem()
+    fun reloadWeapon(): Boolean = simulation.reloadWeapon()
+    fun useSpecialHeldItem() {
+        val p = profile
+        val slot = p.hotbarSlot(selectedHotbarIndex)
+        if (slot.isEmpty || slot.itemId != "MED_SPRAY") return
+        val maxHp = p.effectiveMaxHealth()
+        val newHealth = (p.health + 10L).coerceIn(1L, maxHp)
+        val newHunger = (p.hunger + 4L).coerceIn(0L, 20L)
+        var next = if (p.gameMode == GameMode.CREATIVE.name) p else p.consumeFromSlot(selectedHotbarIndex, 1)
+        next = next.copy(health = newHealth, maxHealth = maxHp, hunger = newHunger)
+        profile = next
+        simulation.health = newHealth.toInt()
+        simulation.maxHealth = maxHp.toInt().coerceIn(20, 40)
+        simulation.hunger = newHunger.toInt()
+        syncHeldItemToSimulation()
+        audioSink.playCraft()
+        profileDirty = true
+        uiEventCallback("toast", "Insta-Heal Spray: +10 HP & +4 Hunger!")
+        uiEventCallback("profileChanged", getProfileJson())
+    }
     fun triggerViewportTap() { simulation.triggerViewportTap() }
 
     fun selectHotbar(index: Int) {
@@ -708,14 +1030,81 @@ class WebGameSession(
         uiEventCallback("profileChanged", getProfileJson())
     }
 
-    fun toggleFlyMode() {
-        val suitTier = GameCatalog.getItem(profile.equippedSuitId)?.suitTier ?: 0
-        if (profile.gameMode != GameMode.CREATIVE.name && suitTier < 2) {
-            uiEventCallback("toast", "Flight unlocks with Advanced/Nether Suit (Tier 2+) or Creative Mode!")
-            return
+    fun toggleFlyMode(): Boolean {
+        val next = !simulation.flyMode
+        simulation.flyMode = next
+        uiEventCallback("toast", if (next) "Flight ON" else "Flight OFF")
+        return next
+    }
+
+    fun toggleFastMode(): Boolean {
+        val next = simulation.toggleFastMode()
+        uiEventCallback("toast", if (next) "Fast move ON" else "Fast move OFF")
+        return next
+    }
+
+    fun toggleNoclipMode(): Boolean {
+        val next = simulation.toggleNoclipMode()
+        uiEventCallback("toast", if (next) "Noclip ON" else "Noclip OFF")
+        return next
+    }
+
+    fun cycleRange(): Float {
+        val r = simulation.cycleInteractRange()
+        uiEventCallback("toast", "Interact range: ${r.toInt()}m")
+        return r
+    }
+
+    fun getRangeMeters(): Float = simulation.interactRange
+
+    fun setTimeOfDay(normalized: Float) {
+        simulation.dayTime = normalized.coerceIn(0f, 0.999f)
+    }
+
+    fun dropSelectedHotbar(wholeStack: Boolean): String {
+        return discardSlot(selectedHotbarIndex, wholeStack)
+    }
+
+    fun discardSlot(slotIndex: Int, wholeStack: Boolean): String {
+        val slot = profile.slots.getOrNull(slotIndex) ?: return ""
+        if (slot.isEmpty) return ""
+        val qty = if (wholeStack) slot.count else 1
+        val itemName = GameCatalog.getItem(slot.itemId)?.name ?: slot.itemId
+        profile = profile.consumeFromSlot(slotIndex, qty)
+        syncHeldItemToSimulation()
+        audioSink.playBlockPlace()
+        profileDirty = true
+        uiEventCallback("toast", "Dropped $itemName x$qty")
+        uiEventCallback("profileChanged", getProfileJson())
+        return itemName
+    }
+
+    fun getMinimapRgba(gridSize: Int): ByteArray {
+        val argb = simulation.sampleMinimapColors(gridSize)
+        val bytes = ByteArray(argb.size * 4)
+        for (i in argb.indices) {
+            val c = argb[i]
+            val off = i * 4
+            bytes[off + 0] = colorRed(c).toByte()
+            bytes[off + 1] = colorGreen(c).toByte()
+            bytes[off + 2] = colorBlue(c).toByte()
+            bytes[off + 3] = 0xFF.toByte()
         }
-        simulation.flyMode = !simulation.flyMode
-        uiEventCallback("toast", if (simulation.flyMode) "Flight ON" else "Flight OFF")
+        return bytes
+    }
+
+    fun getMinimapMarkersJson(): String {
+        val list = simulation.snapshotEnemies()
+        val sb = StringBuilder(512)
+        sb.append("[")
+        list.forEachIndexed { idx, e ->
+            if (idx > 0) sb.append(',')
+            val dx = e.x - simulation.playerX
+            val dz = e.z - simulation.playerZ
+            sb.append("{\"dx\":$dx,\"dz\":$dz,\"hostile\":${e.hostile},\"boss\":${e.isBoss}}")
+        }
+        sb.append("]")
+        return sb.toString()
     }
 
     fun toggleSprint() {
@@ -1301,6 +1690,7 @@ class WebGameSession(
 
     private fun syncHeldItemToSimulation() {
         val p = profile
+        simulation.profile = p
         val slot = p.hotbarSlot(selectedHotbarIndex)
         val combatBonus = p.upgradeLevelOf(UpgradeTrack.COMBAT) * 3
         val miningMult = 1f + p.upgradeLevelOf(UpgradeTrack.MINING) * 0.25f
@@ -1323,7 +1713,7 @@ class WebGameSession(
         simulation.heldItemCategory = item.category
         simulation.heldItemColor = item.colorArgb
         simulation.selectedBlock = item.blockType
-        if (item.category == ItemCategory.TOOL || item.category == ItemCategory.WEAPON) {
+        if (item.category == ItemCategory.TOOL || item.category == ItemCategory.WEAPON || item.category == ItemCategory.THROWABLE) {
             simulation.equippedToolType = item.toolType
             simulation.equippedToolTier = item.toolTier
             simulation.miningPower = item.miningPower * miningMult
@@ -1369,7 +1759,7 @@ class WebGameSession(
     }
 
     private fun buildHudAndAtmosJson(h: HudSnapshot, a: com.example.engine.AtmosphereState): String {
-        val sb = StringBuilder(512)
+        val sb = StringBuilder(768)
         sb.append("{\"hud\":{")
         sb.append("\"health\":${h.health},\"maxHealth\":${h.maxHealth},\"hunger\":${h.hunger},")
         sb.append("\"oxygen\":${h.oxygen},\"maxOxygen\":${h.maxOxygen},\"armorPoints\":${h.armorPoints},")
@@ -1384,7 +1774,14 @@ class WebGameSession(
         sb.append("\"dayPhaseLabel\":\"${escapeJson(h.dayPhaseLabel)}\",\"isNight\":${h.isNight},")
         sb.append("\"biomeName\":\"${escapeJson(h.biomeName)}\",")
         sb.append("\"playerX\":${h.playerX},\"playerY\":${h.playerY},\"playerZ\":${h.playerZ},")
-        sb.append("\"flyMode\":${simulation.flyMode},\"sprintMode\":${simulation.sprintMode},\"sneakMode\":${simulation.sneakMode},\"thirdPerson\":${simulation.thirdPersonCamera}")
+        sb.append("\"flyMode\":${simulation.flyMode},\"fastMode\":${h.fastMode},\"noclipMode\":${h.noclipMode},")
+        sb.append("\"interactRange\":${h.interactRange},\"entityCount\":${h.entityCount},\"targetBlockLight\":${h.targetBlockLight},")
+        sb.append("\"worldSeed\":${h.worldSeed},\"yawDeg\":${h.yawDeg},\"pitchDeg\":${h.pitchDeg},")
+        sb.append("\"sprintMode\":${simulation.sprintMode},\"sneakMode\":${simulation.sneakMode},\"thirdPerson\":${simulation.thirdPersonCamera},")
+        sb.append("\"heldItemId\":\"${escapeJson(h.heldItemId)}\",\"heldItemName\":\"${escapeJson(h.heldItemName)}\",")
+        sb.append("\"isHeldBlaster\":${h.isHeldBlaster},\"isHeldThrowable\":${h.isHeldThrowable},\"isHeldSpecialUsable\":${h.isHeldSpecialUsable},")
+        sb.append("\"heldClipAmmo\":${h.heldClipAmmo},\"heldClipMax\":${h.heldClipMax},\"reserveAmmoCount\":${h.reserveAmmoCount},")
+        sb.append("\"isReloading\":${h.isReloading},\"reloadProgress\":${h.reloadProgress}")
         sb.append("},\"atmos\":{")
         sb.append("\"skyTop\":[${a.skyTopR},${a.skyTopG},${a.skyTopB}],")
         sb.append("\"skyHorizon\":[${a.skyHorizonR},${a.skyHorizonG},${a.skyHorizonB}],")

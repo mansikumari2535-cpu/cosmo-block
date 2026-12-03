@@ -1,12 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import { WebGameSession } from 'cosmo-shared';
 import {
+  ArrowDownToLine,
+  Backpack,
+  Bug,
+  Camera,
   CheckCircle2,
+  Crosshair,
+  Feather,
   Flame,
-  Hammer,
+  Gauge,
+  Ghost,
   Lock,
-  Package,
+  LogOut,
+  Map as MapIcon,
+  MessageSquare,
   Rocket,
+  ScrollText,
   Search,
   Shield,
   Sparkles,
@@ -20,10 +30,45 @@ import { getSharedCatalog, searchEnderPokemon } from '../bridge/sharedBridge';
 import {
   decodeCsvList,
   decodeSlotsString,
+  type CatalogItem,
   type CommanderProfileApi,
+  type HudSnapshot,
   type InventorySlot,
 } from '../types/cosmo';
 import { ItemIcon } from './ItemIcon';
+
+type InvCategoryFilter = 'ALL' | 'WEAPONS' | 'THROWABLES' | 'TOOLS' | 'BLOCKS' | 'SPECIAL' | 'GEAR_FOOD';
+
+const INV_FILTERS: Array<{ id: InvCategoryFilter; label: string }> = [
+  { id: 'ALL', label: 'All' },
+  { id: 'WEAPONS', label: 'Weapons' },
+  { id: 'THROWABLES', label: 'Throwable Items' },
+  { id: 'TOOLS', label: 'Tools' },
+  { id: 'BLOCKS', label: 'Blocks' },
+  { id: 'SPECIAL', label: 'Special Items' },
+  { id: 'GEAR_FOOD', label: 'Armor & Food' },
+];
+
+function matchesInvCategoryFilter(item: CatalogItem | null | undefined, filter: InvCategoryFilter): boolean {
+  if (filter === 'ALL') return true;
+  if (!item) return false;
+  switch (filter) {
+    case 'WEAPONS':
+      return item.category === 'WEAPON';
+    case 'THROWABLES':
+      return item.category === 'THROWABLE' || Boolean(item.isThrowable);
+    case 'TOOLS':
+      return item.category === 'TOOL';
+    case 'BLOCKS':
+      return item.category === 'BLOCK';
+    case 'SPECIAL':
+      return item.category === 'SPECIAL' || item.category === 'TECH' || item.category === 'SUIT';
+    case 'GEAR_FOOD':
+      return item.category === 'ARMOR' || item.category === 'FOOD' || item.category === 'MATERIAL';
+    default:
+      return true;
+  }
+}
 
 export type ActiveModalType =
   | 'NONE'
@@ -40,9 +85,22 @@ export type ActiveModalType =
 interface ModalProps {
   modal: ActiveModalType;
   profile: CommanderProfileApi;
+  hud: HudSnapshot;
   session: WebGameSession;
+  debugEnabled: boolean;
+  minimapEnabled: boolean;
+  chatLogEnabled: boolean;
   onClose: () => void;
   onOpenModal: (next: ActiveModalType) => void;
+  onOpenChat: () => void;
+  onDropHeld: () => void;
+  onToggleFly: () => void;
+  onToggleFast: () => void;
+  onToggleNoclip: () => void;
+  onToggleDebug: () => void;
+  onCycleRange: () => void;
+  onToggleMinimap: () => void;
+  onToggleChatLog: () => void;
   onTravelPlanet: (planetId: string) => void;
   onSaveAndMenu: () => void;
   onLogout: () => void;
@@ -52,46 +110,101 @@ const Shell: React.FC<{
   title: string;
   accentClass?: string;
   maxWidth?: string;
+  variant?: 'default' | 'minetest';
   onClose: () => void;
   children: React.ReactNode;
-}> = ({ title, accentClass = 'text-cyan-400 border-cyan-400/40', maxWidth = 'max-w-3xl', onClose, children }) => (
-  <div
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5 backdrop-blur-sm"
-    onMouseDown={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
-  >
+}> = ({
+  title,
+  accentClass = 'text-cyan-400 border-cyan-400/40',
+  maxWidth = 'max-w-3xl',
+  variant = 'default',
+  onClose,
+  children,
+}) => {
+  const isMinetest = variant === 'minetest';
+  return (
     <div
-      className={`flex max-h-[90vh] w-full ${maxWidth} flex-col rounded-2xl border bg-[#0B1126] shadow-2xl ${accentClass.split(' ').find((c) => c.startsWith('border-')) || 'border-[#24325C]'}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-2.5 sm:p-5 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="flex items-center justify-between border-b border-[#24325C] px-4 py-3">
-        <h2 className={`text-sm sm:text-base font-extrabold tracking-wide ${accentClass.split(' ').find((c) => c.startsWith('text-')) || 'text-cyan-400'}`}>
-          {title}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close modal"
-          className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-white"
+      <div
+        className={
+          isMinetest
+            ? `flex max-h-[92vh] w-full ${maxWidth} flex-col rounded-sm border-2 border-t-[#5c6270] border-l-[#5c6270] border-r-[#090a0d] border-b-[#090a0d] bg-[#1e2128]/95 shadow-2xl`
+            : `flex max-h-[90vh] w-full ${maxWidth} flex-col rounded-2xl border bg-[#0B1126] shadow-2xl ${
+                accentClass.split(' ').find((c) => c.startsWith('border-')) || 'border-[#24325C]'
+              }`
+        }
+      >
+        <div
+          className={
+            isMinetest
+              ? 'flex items-center justify-between border-b border-[#0c0d10] bg-[#15181e]/90 px-3.5 py-2.5'
+              : 'flex items-center justify-between border-b border-[#24325C] px-4 py-3'
+          }
         >
-          <X className="h-5 w-5" />
-        </button>
+          <h2
+            className={
+              isMinetest
+                ? 'text-xs sm:text-sm font-bold tracking-wider text-slate-100 uppercase'
+                : `text-sm sm:text-base font-extrabold tracking-wide ${
+                    accentClass.split(' ').find((c) => c.startsWith('text-')) || 'text-cyan-400'
+                  }`
+            }
+          >
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className={
+              isMinetest
+                ? 'flex h-9 w-9 items-center justify-center rounded-sm border border-[#454a57] bg-[#2b303a] text-slate-200 hover:bg-[#3a404d] hover:text-white'
+                : 'flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-white'
+            }
+          >
+            <X className="h-4 w-4 sm:h-5 sm:w-5" />
+          </button>
+        </div>
+        <div className={`cosmo-scroll flex-1 overflow-y-auto ${isMinetest ? 'p-3 sm:p-4' : 'p-4'}`}>{children}</div>
       </div>
-      <div className="cosmo-scroll flex-1 overflow-y-auto p-4">{children}</div>
     </div>
-  </div>
-);
+  );
+};
 
 function countItemInSlots(slots: InventorySlot[], itemId: string): number {
   return slots.reduce((sum, s) => (s.itemId === itemId ? sum + s.count : sum), 0);
 }
 
+// Minetest bevelled dark slot styling
+const MT_SLOT_BASE =
+  'relative flex aspect-square flex-col items-center justify-center rounded-[2px] border-2 p-0.5 transition-colors select-none';
+const MT_SLOT_IDLE =
+  'border-t-[#0c0d10] border-l-[#0c0d10] border-b-[#555a66] border-r-[#555a66] bg-[#2a2e37] hover:bg-[#343944]';
+const MT_SLOT_SELECTED = 'border-white bg-[#444c5c] shadow-[inset_0_0_0_1px_#ffffff]';
+
 export const GameModals: React.FC<ModalProps> = ({
   modal,
   profile,
+  hud,
   session,
+  debugEnabled,
+  minimapEnabled,
+  chatLogEnabled,
   onClose,
   onOpenModal,
+  onOpenChat,
+  onDropHeld,
+  onToggleFly,
+  onToggleFast,
+  onToggleNoclip,
+  onToggleDebug,
+  onCycleRange,
+  onToggleMinimap,
+  onToggleChatLog,
   onTravelPlanet,
   onSaveAndMenu,
   onLogout,
@@ -110,13 +223,17 @@ export const GameModals: React.FC<ModalProps> = ({
   const unlockedPlanets = useMemo(() => decodeCsvList(profile.unlockedPlanetsCsv), [profile.unlockedPlanetsCsv]);
   const defeatedBosses = useMemo(() => decodeCsvList(profile.defeatedBossesCsv), [profile.defeatedBossesCsv]);
   const completedMissions = useMemo(() => decodeCsvList(profile.completedMissionsCsv), [profile.completedMissionsCsv]);
-  const unlockedAchievements = useMemo(() => decodeCsvList(profile.unlockedAchievementsCsv), [profile.unlockedAchievementsCsv]);
+  const unlockedAchievements = useMemo(
+    () => decodeCsvList(profile.unlockedAchievementsCsv),
+    [profile.unlockedAchievementsCsv]
+  );
 
   const isCreative = profile.gameMode === 'CREATIVE';
 
-  // Local UI state for modals
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [invTab, setInvTab] = useState<'BACKPACK' | 'GEAR' | 'CRAFT' | 'CREATIVE'>('BACKPACK');
+  const [invCatFilter, setInvCatFilter] = useState<InvCategoryFilter>('ALL');
+  const [creativeCatFilter, setCreativeCatFilter] = useState<InvCategoryFilter>('ALL');
   const [creativeQuery, setCreativeQuery] = useState('');
   const [recipeQuery, setRecipeQuery] = useState('');
   const [recipeCategory, setRecipeCategory] = useState<string>('ALL');
@@ -131,9 +248,10 @@ export const GameModals: React.FC<ModalProps> = ({
     const suits = catalog.items.filter((i) => i.category === 'SUIT');
     const creativeItems = catalog.items.filter(
       (i) =>
-        !creativeQuery.trim() ||
-        i.name.toLowerCase().includes(creativeQuery.toLowerCase()) ||
-        i.id.toLowerCase().includes(creativeQuery.toLowerCase())
+        matchesInvCategoryFilter(i, creativeCatFilter) &&
+        (!creativeQuery.trim() ||
+          i.name.toLowerCase().includes(creativeQuery.toLowerCase()) ||
+          i.id.toLowerCase().includes(creativeQuery.toLowerCase()))
     );
     const pocketMatchId = session.matchGridRecipeId(pocketGrid, 2);
     const pocketRecipe = catalog.recipes.find((r) => r.id === pocketMatchId);
@@ -142,7 +260,6 @@ export const GameModals: React.FC<ModalProps> = ({
     const handleSlotClick = (idx: number) => {
       if (selectedSlot === null) {
         if (slots[idx].itemId) setSelectedSlot(idx);
-        else setSelectedSlot(idx);
         return;
       }
       if (selectedSlot === idx) {
@@ -157,32 +274,74 @@ export const GameModals: React.FC<ModalProps> = ({
     const selectedItemDef = selectedObj?.itemId ? itemById.get(selectedObj.itemId) : null;
 
     return (
-      <Shell title="COMMANDER INVENTORY & GEAR" maxWidth="max-w-4xl" onClose={onClose}>
-        <div className="mb-3 flex flex-wrap gap-2">
-          {(['BACKPACK', 'GEAR', 'CRAFT', ...(isCreative ? ['CREATIVE'] as const : [])] as const).map((tab) => (
+      <Shell title="Inventory" variant="minetest" maxWidth="max-w-3xl" onClose={onClose}>
+        <div className="mb-3 flex flex-wrap gap-1.5 border-b border-[#0e1014] pb-2.5">
+          {(['BACKPACK', 'GEAR', 'CRAFT', ...(isCreative ? (['CREATIVE'] as const) : [])] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setInvTab(tab)}
-              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+              className={`rounded-sm border px-3 py-1.5 text-xs font-bold tracking-wide transition ${
                 invTab === tab
-                  ? 'bg-cyan-400 text-[#050816]'
-                  : 'border border-[#24325C] bg-[#111A36] text-slate-300 hover:border-cyan-400/60'
+                  ? 'border-white bg-[#485060] text-white'
+                  : 'border-[#3a3f4b] bg-[#262a33] text-slate-300 hover:bg-[#313642]'
               }`}
             >
-              {tab === 'CREATIVE' ? 'CREATIVE PALETTE' : tab === 'CRAFT' ? '2×2 CRAFTING' : tab}
+              {tab === 'BACKPACK'
+                ? 'INVENTORY'
+                : tab === 'GEAR'
+                ? 'ARMOR & SUIT'
+                : tab === 'CRAFT'
+                ? '2×2 CRAFTING'
+                : 'CREATIVE PALETTE'}
             </button>
           ))}
         </div>
 
         {invTab === 'BACKPACK' && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#24325C] bg-[#111A36] px-3 py-2 text-xs">
-              <span className="text-slate-300">
-                {selectedItemDef
-                  ? `Selected: ${selectedItemDef.name} (x${selectedObj?.count}) — Click another slot to swap/merge`
-                  : 'Click a slot to select, then click another slot to move or stack.'}
-              </span>
+            {/* Category Filter Pills (Weapons, Throwable Items, Tools, Blocks, Special Items) */}
+            <div className="flex flex-wrap gap-1">
+              {INV_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setInvCatFilter(f.id)}
+                  className={`rounded-sm border px-2 py-1 text-[10px] font-bold transition ${
+                    invCatFilter === f.id
+                      ? 'border-cyan-300 bg-cyan-500/25 text-cyan-200'
+                      : 'border-[#3a3f4b] bg-[#242831] text-slate-300 hover:bg-[#313643]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Selected slot info & Minetest actions bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[#101217] bg-[#16191f] px-3 py-2 text-xs">
+              <div className="flex flex-col">
+                <span className="text-slate-200">
+                  {selectedItemDef
+                    ? `${selectedItemDef.name} (×${selectedObj?.count}) — Tap another slot to move/stack`
+                    : 'Tap an item slot to select, then tap a destination slot to move or stack.'}
+                </span>
+                {selectedItemDef && (
+                  <span className="text-[10px] font-semibold text-cyan-300">
+                    {selectedItemDef.magazineSize && selectedItemDef.magazineSize > 0
+                      ? `Blaster • DMG ${selectedItemDef.attackDamage} • Clip ${selectedItemDef.magazineSize} (${
+                          itemById.get(selectedItemDef.ammoItemId || '')?.name || selectedItemDef.ammoItemId
+                        })`
+                      : selectedItemDef.isThrowable
+                      ? `Throwable Item • DMG ${selectedItemDef.attackDamage} • Arc Throw & Bounce`
+                      : selectedItemDef.category === 'WEAPON'
+                      ? `Weapon • DMG ${selectedItemDef.attackDamage} + Arcade Knockback`
+                      : selectedItemDef.id === 'MED_SPRAY'
+                      ? 'Special Item • Insta-Heal (+10 HP, +4 Hunger)'
+                      : `${selectedItemDef.category} • Max Stack ${selectedItemDef.maxStack}`}
+                  </span>
+                )}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {selectedSlot !== null && selectedObj?.itemId && (
                   <>
@@ -192,7 +351,7 @@ export const GameModals: React.FC<ModalProps> = ({
                         session.moveSlotToHotbar(selectedSlot);
                         setSelectedSlot(null);
                       }}
-                      className="rounded-lg bg-cyan-500/20 px-2.5 py-1 font-bold text-cyan-300 hover:bg-cyan-500/30"
+                      className="rounded-sm border border-[#566074] bg-[#2e3440] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#3b4252]"
                     >
                       To Hotbar
                     </button>
@@ -203,11 +362,31 @@ export const GameModals: React.FC<ModalProps> = ({
                           session.splitStackHalf(selectedSlot);
                           setSelectedSlot(null);
                         }}
-                        className="rounded-lg bg-violet-500/20 px-2.5 py-1 font-bold text-violet-300 hover:bg-violet-500/30"
+                        className="rounded-sm border border-[#566074] bg-[#2e3440] px-2.5 py-1 text-[11px] font-bold text-slate-100 hover:bg-[#3b4252]"
                       >
                         Split Half
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        session.discardSlot(selectedSlot, false);
+                        if ((selectedObj.count || 0) <= 1) setSelectedSlot(null);
+                      }}
+                      className="rounded-sm border border-amber-400/50 bg-amber-950/50 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-900/60"
+                    >
+                      Drop 1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        session.discardSlot(selectedSlot, true);
+                        setSelectedSlot(null);
+                      }}
+                      className="rounded-sm border border-rose-400/50 bg-rose-950/50 px-2.5 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-900/60"
+                    >
+                      Drop Stack
+                    </button>
                     {selectedItemDef?.armorSlot && (
                       <button
                         type="button"
@@ -215,7 +394,7 @@ export const GameModals: React.FC<ModalProps> = ({
                           session.equipArmorFromSlot(selectedSlot);
                           setSelectedSlot(null);
                         }}
-                        className="rounded-lg bg-emerald-500/20 px-2.5 py-1 font-bold text-emerald-300 hover:bg-emerald-500/30"
+                        className="rounded-sm border border-emerald-400/50 bg-emerald-950/50 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-900/60"
                       >
                         Equip Armor
                       </button>
@@ -227,7 +406,7 @@ export const GameModals: React.FC<ModalProps> = ({
                           session.equipSuit(selectedItemDef.id);
                           setSelectedSlot(null);
                         }}
-                        className="rounded-lg bg-amber-500/20 px-2.5 py-1 font-bold text-amber-300 hover:bg-amber-500/30"
+                        className="rounded-sm border border-cyan-400/50 bg-cyan-950/50 px-2.5 py-1 text-[11px] font-bold text-cyan-200 hover:bg-cyan-900/60"
                       >
                         Equip Suit
                       </button>
@@ -237,34 +416,35 @@ export const GameModals: React.FC<ModalProps> = ({
                 <button
                   type="button"
                   onClick={() => session.consolidateInventory()}
-                  className="rounded-lg border border-cyan-400/50 px-2.5 py-1 font-bold text-cyan-300 hover:bg-cyan-400/10"
+                  className="rounded-sm border border-[#555b68] bg-[#282d37] px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-[#363c49]"
                 >
                   Sort & Pack
                 </button>
               </div>
             </div>
 
-            <div>
-              <p className="mb-1.5 text-[11px] font-bold tracking-wider text-slate-400">BACKPACK (SLOTS 9–35)</p>
-              <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-9">
+            {/* 9x3 Main Inventory Grid (Minetest formspec style) */}
+            <div className="rounded-sm border border-[#101217] bg-[#16191f] p-2">
+              <div className="grid grid-cols-9 gap-1 sm:gap-1.5">
                 {slots.slice(9, 36).map((slot, offset) => {
                   const idx = offset + 9;
                   const item = slot.itemId ? itemById.get(slot.itemId) : null;
+                  const selected = selectedSlot === idx;
+                  const highlighted = invCatFilter === 'ALL' || (slot.itemId ? matchesInvCategoryFilter(item, invCatFilter) : false);
+                  const dimmed = invCatFilter !== 'ALL' && !highlighted;
                   return (
                     <button
                       key={idx}
                       type="button"
                       onClick={() => handleSlotClick(idx)}
-                      title={item ? `${item.name} x${slot.count}` : 'Empty'}
-                      className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border p-1 transition ${
-                        selectedSlot === idx
-                          ? 'border-2 border-cyan-400 bg-cyan-500/15'
-                          : 'border-[#24325C] bg-[#111A36] hover:border-slate-500'
+                      title={item ? `${item.name} ×${slot.count}` : 'Empty'}
+                      className={`${MT_SLOT_BASE} ${selected ? MT_SLOT_SELECTED : MT_SLOT_IDLE} ${
+                        dimmed ? 'opacity-25' : invCatFilter !== 'ALL' && highlighted ? 'ring-1 ring-cyan-400/70' : ''
                       }`}
                     >
-                      {slot.itemId && <ItemIcon itemId={slot.itemId} className="h-8 w-8" />}
+                      {slot.itemId && <ItemIcon itemId={slot.itemId} className="h-6 w-6 sm:h-8 sm:w-8" />}
                       {slot.count > 1 && (
-                        <span className="absolute right-1 bottom-0.5 rounded bg-black/75 px-1 text-[10px] font-bold text-white">
+                        <span className="pointer-events-none absolute right-0.5 bottom-0 text-[10px] sm:text-[11px] font-bold leading-none text-white drop-shadow-[0_1px_1px_#000]">
                           {slot.count}
                         </span>
                       )}
@@ -272,29 +452,32 @@ export const GameModals: React.FC<ModalProps> = ({
                   );
                 })}
               </div>
-            </div>
 
-            <div>
-              <p className="mb-1.5 text-[11px] font-bold tracking-wider text-cyan-400">HOTBAR (KEYS 1–9)</p>
-              <div className="grid grid-cols-9 gap-1.5">
+              {/* Divider matching Minetest inventory between backpack & hotbar */}
+              <div className="my-2 border-t border-[#404552]" />
+
+              {/* 9x1 Hotbar Row */}
+              <div className="grid grid-cols-9 gap-1 sm:gap-1.5">
                 {slots.slice(0, 9).map((slot, idx) => {
                   const item = slot.itemId ? itemById.get(slot.itemId) : null;
+                  const selected = selectedSlot === idx;
+                  const highlighted = invCatFilter === 'ALL' || (slot.itemId ? matchesInvCategoryFilter(item, invCatFilter) : false);
+                  const dimmed = invCatFilter !== 'ALL' && !highlighted;
                   return (
                     <button
                       key={idx}
                       type="button"
                       onClick={() => handleSlotClick(idx)}
-                      title={item ? `${item.name} x${slot.count}` : `Hotbar ${idx + 1}`}
-                      className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border p-1 transition ${
-                        selectedSlot === idx
-                          ? 'border-2 border-cyan-400 bg-cyan-500/15'
-                          : 'border-cyan-500/35 bg-[#152042] hover:border-cyan-400'
-                      }`}
+                      title={item ? `${item.name} ×${slot.count}` : `Hotbar ${idx + 1}`}
+                      className={`${MT_SLOT_BASE} ${
+                        selected
+                          ? MT_SLOT_SELECTED
+                          : 'border-t-[#0c0d10] border-l-[#0c0d10] border-b-[#666d7a] border-r-[#666d7a] bg-[#303540] hover:bg-[#3b414f]'
+                      } ${dimmed ? 'opacity-25' : invCatFilter !== 'ALL' && highlighted ? 'ring-1 ring-cyan-400/70' : ''}`}
                     >
-                      <span className="absolute top-0.5 left-1 text-[9px] font-bold text-slate-400">{idx + 1}</span>
-                      {slot.itemId && <ItemIcon itemId={slot.itemId} className="h-8 w-8" />}
+                      {slot.itemId && <ItemIcon itemId={slot.itemId} className="h-6 w-6 sm:h-8 sm:w-8" />}
                       {slot.count > 1 && (
-                        <span className="absolute right-1 bottom-0.5 rounded bg-black/75 px-1 text-[10px] font-bold text-white">
+                        <span className="pointer-events-none absolute right-0.5 bottom-0 text-[10px] sm:text-[11px] font-bold leading-none text-white drop-shadow-[0_1px_1px_#000]">
                           {slot.count}
                         </span>
                       )}
@@ -308,9 +491,9 @@ export const GameModals: React.FC<ModalProps> = ({
 
         {invTab === 'GEAR' && (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-2 rounded-xl border border-[#24325C] bg-[#111A36] p-3.5">
-              <h3 className="flex items-center gap-2 text-xs font-bold tracking-wider text-cyan-400">
-                <Shield className="h-4 w-4" /> EQUIPPED ARMOR (DEFENSE {profile.armorPoints ?? 0}/30)
+            <div className="space-y-2 rounded-sm border border-[#101217] bg-[#16191f] p-3">
+              <h3 className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-200">
+                <Shield className="h-4 w-4 text-white" /> EQUIPPED ARMOR (DEFENSE {profile.armorPoints ?? 0}/30)
               </h3>
               {(
                 [
@@ -324,13 +507,13 @@ export const GameModals: React.FC<ModalProps> = ({
                 return (
                   <div
                     key={slotName}
-                    className="flex items-center justify-between rounded-xl border border-[#24325C] bg-[#0B1126] px-3 py-2"
+                    className="flex items-center justify-between rounded-sm border border-[#2d323d] bg-[#242831] px-3 py-2"
                   >
                     <div className="flex items-center gap-2.5">
                       {equippedId ? (
                         <ItemIcon itemId={equippedId} className="h-7 w-7" />
                       ) : (
-                        <div className="flex h-7 w-7 items-center justify-center rounded border border-dashed border-slate-700 text-[10px] text-slate-600">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-sm border border-[#0c0d10] bg-[#1c2028] text-[10px] text-slate-500">
                           —
                         </div>
                       )}
@@ -343,7 +526,7 @@ export const GameModals: React.FC<ModalProps> = ({
                       <button
                         type="button"
                         onClick={() => session.unequipArmor(slotName)}
-                        className="rounded-lg border border-slate-600 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:border-rose-400 hover:text-rose-300"
+                        className="rounded-sm border border-slate-500 bg-[#323846] px-2.5 py-1 text-[11px] font-bold text-slate-100 hover:border-rose-400 hover:text-rose-200"
                       >
                         Unequip
                       </button>
@@ -353,9 +536,9 @@ export const GameModals: React.FC<ModalProps> = ({
               })}
             </div>
 
-            <div className="space-y-2 rounded-xl border border-[#24325C] bg-[#111A36] p-3.5">
-              <h3 className="flex items-center gap-2 text-xs font-bold tracking-wider text-violet-400">
-                <Wind className="h-4 w-4" /> SPACE SUITS & SURVIVAL TIERS
+            <div className="space-y-2 rounded-sm border border-[#101217] bg-[#16191f] p-3">
+              <h3 className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-200">
+                <Wind className="h-4 w-4 text-white" /> SPACE SUITS & SURVIVAL TIERS
               </h3>
               {suits.map((suit) => {
                 const isEquipped = profile.equippedSuitId === suit.id;
@@ -363,33 +546,33 @@ export const GameModals: React.FC<ModalProps> = ({
                 return (
                   <div
                     key={suit.id}
-                    className={`flex items-center justify-between rounded-xl border p-2.5 ${
-                      isEquipped ? 'border-cyan-400 bg-cyan-500/10' : 'border-[#24325C] bg-[#0B1126]'
+                    className={`flex items-center justify-between rounded-sm border p-2.5 ${
+                      isEquipped ? 'border-white bg-[#323846]' : 'border-[#2d323d] bg-[#242831]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <ItemIcon itemId={suit.id} className="h-7 w-7" />
                       <div>
                         <p className="text-xs font-bold text-white">{suit.name}</p>
-                        <p className="text-[10px] text-slate-400">
+                        <p className="text-[10px] text-slate-300">
                           Tier {suit.suitTier} • +{suit.suitMaxHpBonus} Max HP
                         </p>
                       </div>
                     </div>
                     {isEquipped ? (
-                      <span className="rounded-lg bg-cyan-400/20 px-2.5 py-1 text-[10px] font-bold text-cyan-300">
+                      <span className="rounded-sm bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white">
                         EQUIPPED
                       </span>
                     ) : owned ? (
                       <button
                         type="button"
                         onClick={() => session.equipSuit(suit.id)}
-                        className="rounded-lg bg-cyan-400 px-3 py-1 text-[11px] font-bold text-[#050816]"
+                        className="rounded-sm border border-white/60 bg-[#3a4152] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#495266]"
                       >
                         Equip
                       </button>
                     ) : (
-                      <span className="text-[10px] font-semibold text-slate-500">Craft in 3×3</span>
+                      <span className="text-[10px] font-semibold text-slate-400">Craft in 3×3</span>
                     )}
                   </div>
                 );
@@ -400,19 +583,19 @@ export const GameModals: React.FC<ModalProps> = ({
 
         {invTab === 'CRAFT' && (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="rounded-xl border border-[#24325C] bg-[#111A36] p-3.5">
+            <div className="rounded-sm border border-[#101217] bg-[#16191f] p-3">
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-bold text-cyan-400">2×2 POCKET CRAFTING</h3>
+                <h3 className="text-xs font-bold text-slate-200">2×2 POCKET CRAFTING</h3>
                 <button
                   type="button"
                   onClick={() => setPocketGrid(['', '', '', ''])}
-                  className="text-xs text-slate-400 hover:text-white"
+                  className="text-xs text-slate-300 hover:text-white"
                 >
                   Clear Grid
                 </button>
               </div>
               <div className="flex items-center gap-4">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {pocketGrid.map((cellId, idx) => (
                     <button
                       key={idx}
@@ -423,13 +606,13 @@ export const GameModals: React.FC<ModalProps> = ({
                         else if (pickerItem) next[idx] = pickerItem;
                         setPocketGrid(next);
                       }}
-                      className="flex h-14 w-14 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126] hover:border-cyan-400"
+                      className={`h-14 w-14 ${MT_SLOT_BASE} ${MT_SLOT_IDLE}`}
                     >
                       {cellId && <ItemIcon itemId={cellId} className="h-9 w-9" />}
                     </button>
                   ))}
                 </div>
-                <span className="text-xl font-bold text-slate-400">→</span>
+                <span className="text-xl font-bold text-slate-300">→</span>
                 <button
                   type="button"
                   disabled={!pocketRecipe}
@@ -438,23 +621,23 @@ export const GameModals: React.FC<ModalProps> = ({
                       setPocketGrid(['', '', '', '']);
                     }
                   }}
-                  className={`flex h-16 w-16 flex-col items-center justify-center rounded-xl border ${
+                  className={`flex h-16 w-16 flex-col items-center justify-center rounded-sm border-2 ${
                     pocketRecipe
-                      ? 'border-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25'
-                      : 'border-[#24325C] bg-[#0B1126] opacity-50'
+                      ? 'border-white bg-[#394252] hover:bg-[#485266]'
+                      : 'border-[#0c0d10] bg-[#232730] opacity-55'
                   }`}
                 >
                   {pocketRecipe && (
                     <>
                       <ItemIcon itemId={pocketRecipe.resultItemId} className="h-9 w-9" />
-                      <span className="text-[10px] font-bold text-emerald-300">
-                        x{pocketRecipe.resultCount}
+                      <span className="text-[10px] font-bold text-white">
+                        ×{pocketRecipe.resultCount}
                       </span>
                     </>
                   )}
                 </button>
               </div>
-              <p className="mt-3 text-[11px] font-bold text-slate-400">TAP INGREDIENT TO STAMP INTO GRID:</p>
+              <p className="mt-3 text-[11px] font-bold text-slate-300">TAP MATERIAL TO STAMP INTO GRID:</p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {slots
                   .filter((s) => s.itemId)
@@ -465,31 +648,31 @@ export const GameModals: React.FC<ModalProps> = ({
                       key={id}
                       type="button"
                       onClick={() => setPickerItem(id)}
-                      className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
-                        pickerItem === id ? 'border-cyan-400 bg-cyan-500/20' : 'border-[#24325C] bg-[#0B1126]'
+                      className={`flex items-center gap-1 rounded-sm border px-2 py-1 text-[11px] ${
+                        pickerItem === id
+                          ? 'border-white bg-[#444c5c] text-white'
+                          : 'border-[#393e4a] bg-[#242831] text-slate-200'
                       }`}
                     >
                       <ItemIcon itemId={id} className="h-5 w-5" />
-                      <span className="text-slate-200">{itemById.get(id)?.name}</span>
+                      <span>{itemById.get(id)?.name}</span>
                     </button>
                   ))}
               </div>
             </div>
 
             <div className="space-y-2">
-              <p className="text-xs font-bold text-slate-400">QUICK 2×2 RECIPES</p>
+              <p className="text-xs font-bold text-slate-300">QUICK 2×2 RECIPES</p>
               <div className="cosmo-scroll max-h-72 space-y-1.5 overflow-y-auto pr-1">
                 {craft2x2Recipes.map((r) => {
                   const res = itemById.get(r.resultItemId);
                   const canCraft =
                     isCreative ||
-                    Object.entries(r.ingredients).every(
-                      ([id, req]) => countItemInSlots(slots, id) >= req
-                    );
+                    Object.entries(r.ingredients).every(([id, req]) => countItemInSlots(slots, id) >= req);
                   return (
                     <div
                       key={r.id}
-                      className="flex items-center justify-between rounded-xl border border-[#24325C] bg-[#111A36] px-3 py-2"
+                      className="flex items-center justify-between rounded-sm border border-[#2d323d] bg-[#242831] px-3 py-2"
                     >
                       <div className="flex items-center gap-2.5">
                         <ItemIcon itemId={r.resultItemId} className="h-7 w-7" />
@@ -497,7 +680,7 @@ export const GameModals: React.FC<ModalProps> = ({
                           <p className="text-xs font-bold text-white">
                             {res?.name || r.resultItemId} ×{r.resultCount}
                           </p>
-                          <p className="text-[10px] text-slate-400">
+                          <p className="text-[10px] text-slate-300">
                             {Object.entries(r.ingredients)
                               .map(([id, req]) => `${itemById.get(id)?.name || id} ×${req}`)
                               .join(', ')}
@@ -508,10 +691,10 @@ export const GameModals: React.FC<ModalProps> = ({
                         type="button"
                         disabled={!canCraft}
                         onClick={() => session.craftRecipe(r.id)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                        className={`rounded-sm border px-3 py-1.5 text-xs font-bold ${
                           canCraft
-                            ? 'bg-cyan-400 text-[#050816] hover:bg-cyan-300'
-                            : 'bg-slate-800 text-slate-500'
+                            ? 'border-white/70 bg-[#3a4252] text-white hover:bg-[#495367]'
+                            : 'border-[#2c303a] bg-[#1a1d24] text-slate-500'
                         }`}
                       >
                         CRAFT
@@ -526,28 +709,46 @@ export const GameModals: React.FC<ModalProps> = ({
 
         {invTab === 'CREATIVE' && isCreative && (
           <div className="space-y-3">
+            <div className="flex flex-wrap gap-1">
+              {INV_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setCreativeCatFilter(f.id)}
+                  className={`rounded-sm border px-2 py-1 text-[10px] font-bold transition ${
+                    creativeCatFilter === f.id
+                      ? 'border-cyan-300 bg-cyan-500/25 text-cyan-200'
+                      : 'border-[#3a3f4b] bg-[#242831] text-slate-300 hover:bg-[#313643]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
             <div className="relative">
-              <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-cyan-400" />
+              <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-300" />
               <input
                 type="text"
                 value={creativeQuery}
                 onChange={(e) => setCreativeQuery(e.target.value)}
-                placeholder="Search all blocks, Redstone, suits, Obsidian, Plasma Cannon..."
-                className="h-10 w-full rounded-xl border border-[#24325C] bg-[#111A36] pr-3 pl-9 text-xs text-white outline-none focus:border-cyan-400"
+                placeholder="Search blasters, throwable bottles, stones, tools, blocks..."
+                className="h-10 w-full rounded-sm border border-[#454a57] bg-[#15181e] pr-3 pl-9 text-xs text-white outline-none focus:border-white"
               />
             </div>
-            <div className="cosmo-scroll grid max-h-80 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4">
+            <div className="cosmo-scroll grid max-h-72 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4">
               {creativeItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => session.giveCreativeItem(item.id, item.maxStack > 1 ? 64 : 1)}
-                  className="flex items-center gap-2 rounded-xl border border-[#24325C] bg-[#111A36] p-2 text-left transition hover:border-violet-400"
+                  className="flex items-center gap-2 rounded-sm border border-[#3a3f4b] bg-[#262a33] p-2 text-left transition hover:border-white hover:bg-[#323744]"
                 >
                   <ItemIcon itemId={item.id} className="h-7 w-7 shrink-0" />
                   <div className="min-w-0">
                     <p className="truncate text-xs font-bold text-white">{item.name}</p>
-                    <p className="text-[10px] text-violet-300">+{item.maxStack > 1 ? 64 : 1}</p>
+                    <p className="truncate text-[10px] text-slate-300">
+                      {item.category} • +{item.maxStack > 1 ? 64 : 1}
+                    </p>
                   </div>
                 </button>
               ))}
@@ -691,9 +892,7 @@ export const GameModals: React.FC<ModalProps> = ({
                 const res = itemById.get(r.resultItemId);
                 const canCraft =
                   isCreative ||
-                  Object.entries(r.ingredients).every(
-                    ([id, req]) => countItemInSlots(slots, id) >= req
-                  );
+                  Object.entries(r.ingredients).every(([id, req]) => countItemInSlots(slots, id) >= req);
                 return (
                   <div
                     key={r.id}
@@ -730,9 +929,7 @@ export const GameModals: React.FC<ModalProps> = ({
                         disabled={!canCraft}
                         onClick={() => session.craftRecipe(r.id)}
                         className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                          canCraft
-                            ? 'bg-cyan-400 text-[#050816] hover:bg-cyan-300'
-                            : 'bg-slate-800 text-slate-500'
+                          canCraft ? 'bg-cyan-400 text-[#050816] hover:bg-cyan-300' : 'bg-slate-800 text-slate-500'
                         }`}
                       >
                         CRAFT
@@ -843,9 +1040,7 @@ export const GameModals: React.FC<ModalProps> = ({
                     className="relative flex aspect-square flex-col items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126] hover:border-amber-400"
                   >
                     <ItemIcon itemId={slot.itemId} className="h-8 w-8" />
-                    <span className="absolute right-1 bottom-0.5 text-[10px] font-bold text-white">
-                      {slot.count}
-                    </span>
+                    <span className="absolute right-1 bottom-0.5 text-[10px] font-bold text-white">{slot.count}</span>
                     <span className="absolute top-0.5 left-1 text-[8px] font-bold text-amber-300">
                       {canSmelt ? 'ORE' : 'FUEL'}
                     </span>
@@ -926,7 +1121,8 @@ export const GameModals: React.FC<ModalProps> = ({
               <Sparkles className="h-4 w-4" /> Level {profile.level} • {profile.xp} XP
             </span>
             <span className="font-semibold text-cyan-300">
-              Max HP {profile.effectiveMaxHealth ?? profile.maxHealth} • Max O₂ {profile.effectiveMaxOxygen ?? 20} • Armor {profile.armorPoints ?? 0}/30
+              Max HP {profile.effectiveMaxHealth ?? profile.maxHealth} • Max O₂ {profile.effectiveMaxOxygen ?? 20} •
+              Armor {profile.armorPoints ?? 0}/30
             </span>
           </div>
 
@@ -996,7 +1192,8 @@ export const GameModals: React.FC<ModalProps> = ({
               <Zap className="h-4 w-4 text-rose-400" /> REDSTONE & TIER 4–6 GUIDE
             </p>
             <p>
-              Place Redstone Dust as wire, flip Levers or place Redstone Torches to power Lamps, Pistons, TNT, and Plasma Dispensers!
+              Place Redstone Dust as wire, flip Levers or place Redstone Torches to power Lamps, Pistons, TNT, and Plasma
+              Dispensers!
             </p>
           </div>
         </div>
@@ -1062,9 +1259,7 @@ export const GameModals: React.FC<ModalProps> = ({
                   </p>
                   <p className="text-[11px] text-amber-300">{p.hazardLabel}</p>
                   {!unlocked && unlockKeyName && (
-                    <p className="text-[11px] font-semibold text-cyan-300">
-                      Unlock: Craft {unlockKeyName}
-                    </p>
+                    <p className="text-[11px] font-semibold text-cyan-300">Unlock: Craft {unlockKeyName}</p>
                   )}
                 </div>
                 {unlocked ? (
@@ -1078,9 +1273,7 @@ export const GameModals: React.FC<ModalProps> = ({
                       }
                     }}
                     className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold ${
-                      current
-                        ? 'bg-slate-800 text-slate-400'
-                        : 'bg-cyan-400 text-[#050816] hover:bg-cyan-300'
+                      current ? 'bg-slate-800 text-slate-400' : 'bg-cyan-400 text-[#050816] hover:bg-cyan-300'
                     }`}
                   >
                     <Rocket className="h-4 w-4" />
@@ -1102,7 +1295,11 @@ export const GameModals: React.FC<ModalProps> = ({
   if (modal === 'ENDER_POKEDEX') {
     const pokemonList = searchEnderPokemon(pokedexQuery, 120);
     return (
-      <Shell title="ENDER POKÉ-TEAM (ALL 1,025 NATIONAL POKÉDEX)" accentClass="text-violet-400 border-violet-400/40" onClose={onClose}>
+      <Shell
+        title="ENDER POKÉ-TEAM (ALL 1,025 NATIONAL POKÉDEX)"
+        accentClass="text-violet-400 border-violet-400/40"
+        onClose={onClose}
+      >
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
             <button
@@ -1224,78 +1421,204 @@ export const GameModals: React.FC<ModalProps> = ({
     );
   }
 
-  // PAUSE Modal
+  // Minetest-Style Pause Menu (Reference 2: 12 working options + dark translucent panel & crisp white icons)
+  const pauseOptions: Array<{
+    key: string;
+    label: string;
+    icon: React.ReactNode;
+    status?: string;
+    active?: boolean;
+    onClick: () => void;
+  }> = [
+    {
+      key: 'chat',
+      label: 'Chat',
+      icon: <MessageSquare className="h-4 w-4 text-white" />,
+      onClick: onOpenChat,
+    },
+    {
+      key: 'inventory',
+      label: 'Inventory',
+      icon: <Backpack className="h-4 w-4 text-white" />,
+      onClick: () => onOpenModal('INVENTORY'),
+    },
+    {
+      key: 'drop',
+      label: 'Drop',
+      icon: <ArrowDownToLine className="h-4 w-4 text-white" />,
+      onClick: onDropHeld,
+    },
+    {
+      key: 'exit',
+      label: 'Exit',
+      icon: <LogOut className="h-4 w-4 text-white" />,
+      onClick: onSaveAndMenu,
+    },
+    {
+      key: 'fly',
+      label: 'Toggle fly',
+      icon: <Feather className="h-4 w-4 text-white" />,
+      status: hud.flyMode ? 'ON' : 'OFF',
+      active: hud.flyMode,
+      onClick: onToggleFly,
+    },
+    {
+      key: 'fast',
+      label: 'Toggle fast',
+      icon: <Gauge className="h-4 w-4 text-white" />,
+      status: hud.fastMode ? 'ON' : 'OFF',
+      active: Boolean(hud.fastMode),
+      onClick: onToggleFast,
+    },
+    {
+      key: 'noclip',
+      label: 'Toggle noclip',
+      icon: <Ghost className="h-4 w-4 text-white" />,
+      status: hud.noclipMode ? 'ON' : 'OFF',
+      active: Boolean(hud.noclipMode),
+      onClick: onToggleNoclip,
+    },
+    {
+      key: 'debug',
+      label: 'Toggle debug',
+      icon: <Bug className="h-4 w-4 text-white" />,
+      status: debugEnabled ? 'ON' : 'OFF',
+      active: debugEnabled,
+      onClick: onToggleDebug,
+    },
+    {
+      key: 'camera',
+      label: 'Change camera',
+      icon: <Camera className="h-4 w-4 text-white" />,
+      status: profile.thirdPersonCamera ? '3RD' : '1ST',
+      active: profile.thirdPersonCamera,
+      onClick: () => session.toggleCameraMode(),
+    },
+    {
+      key: 'range',
+      label: 'Range select',
+      icon: <Crosshair className="h-4 w-4 text-white" />,
+      status: `${(hud.interactRange ?? 5.5).toFixed(1)}m`,
+      active: (hud.interactRange ?? 5.5) > 6.0,
+      onClick: onCycleRange,
+    },
+    {
+      key: 'minimap',
+      label: 'Toggle minimap',
+      icon: <MapIcon className="h-4 w-4 text-white" />,
+      status: minimapEnabled ? 'ON' : 'OFF',
+      active: minimapEnabled,
+      onClick: onToggleMinimap,
+    },
+    {
+      key: 'chatlog',
+      label: 'Toggle chat log',
+      icon: <ScrollText className="h-4 w-4 text-white" />,
+      status: chatLogEnabled ? 'ON' : 'OFF',
+      active: chatLogEnabled,
+      onClick: onToggleChatLog,
+    },
+  ];
+
   return (
-    <Shell title="GAME PAUSED" maxWidth="max-w-md" onClose={onClose}>
-      <div className="space-y-3">
-        <div className="flex items-center justify-between rounded-xl border border-[#24325C] bg-[#111A36] px-3.5 py-2.5">
-          <span className="text-sm font-semibold text-white">Game Mode</span>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="cosmo-scroll flex max-h-[92vh] w-full max-w-md flex-col overflow-y-auto rounded-sm border border-white/20 bg-[#12141a]/92 p-3 sm:p-4 shadow-2xl">
+        <div className="mb-2.5 flex items-center justify-between border-b border-white/15 pb-2">
+          <span className="text-sm font-bold tracking-wide text-white">Game Menu</span>
           <button
             type="button"
-            onClick={() => session.setGameMode(isCreative ? 'SURVIVAL' : 'CREATIVE')}
-            className="rounded-xl bg-violet-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-400"
+            onClick={onClose}
+            aria-label="Resume game"
+            className="flex h-8 w-8 items-center justify-center rounded-sm bg-white/10 text-white hover:bg-white/20"
           >
-            {profile.gameMode} (Switch)
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => session.toggleMusic()}
-          className="flex w-full items-center justify-between rounded-xl border border-[#24325C] bg-[#111A36] px-3.5 py-2.5 text-sm font-semibold text-white"
-        >
-          <span>Background Music</span>
-          <span className={profile.musicEnabled ? 'text-cyan-400' : 'text-slate-500'}>
-            {profile.musicEnabled ? 'ON' : 'OFF'}
-          </span>
-        </button>
+        {/* 12 Minetest Options Grid (2 clean columns on wider screens, crisp readable white icons + labels) */}
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {pauseOptions.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={opt.onClick}
+              className={`flex min-h-[44px] items-center justify-between rounded-sm border px-3 py-2 text-left text-xs font-semibold text-white transition ${
+                opt.active
+                  ? 'border-white/55 bg-white/15'
+                  : 'border-white/15 bg-black/45 hover:border-white/35 hover:bg-white/10'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                {opt.icon}
+                <span>{opt.label}</span>
+              </span>
+              {opt.status && (
+                <span
+                  className={`rounded-sm px-1.5 py-0.5 text-[10px] font-bold ${
+                    opt.active ? 'bg-white text-black' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {opt.status}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
 
-        <button
-          type="button"
-          onClick={() => session.toggleSfx()}
-          className="flex w-full items-center justify-between rounded-xl border border-[#24325C] bg-[#111A36] px-3.5 py-2.5 text-sm font-semibold text-white"
-        >
-          <span className="flex items-center gap-2">
-            <Volume2 className="h-4 w-4 text-cyan-400" /> Sound Effects
-          </span>
-          <span className={profile.sfxEnabled ? 'text-cyan-400' : 'text-slate-500'}>
-            {profile.sfxEnabled ? 'ON' : 'OFF'}
-          </span>
-        </button>
+        {/* Mode & Audio Controls + Resume */}
+        <div className="mt-3 space-y-2 border-t border-white/15 pt-2.5">
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => session.setGameMode(isCreative ? 'SURVIVAL' : 'CREATIVE')}
+              className="flex min-h-[40px] flex-col items-center justify-center rounded-sm border border-white/15 bg-black/45 px-2 py-1 text-[10px] font-bold text-white hover:bg-white/10"
+            >
+              <span className="text-slate-400">MODE</span>
+              <span>{profile.gameMode}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => session.toggleMusic()}
+              className="flex min-h-[40px] flex-col items-center justify-center rounded-sm border border-white/15 bg-black/45 px-2 py-1 text-[10px] font-bold text-white hover:bg-white/10"
+            >
+              <span className="text-slate-400">MUSIC</span>
+              <span>{profile.musicEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => session.toggleSfx()}
+              className="flex min-h-[40px] flex-col items-center justify-center rounded-sm border border-white/15 bg-black/45 px-2 py-1 text-[10px] font-bold text-white hover:bg-white/10"
+            >
+              <span className="flex items-center gap-1 text-slate-400">
+                <Volume2 className="h-3 w-3" /> SFX
+              </span>
+              <span>{profile.sfxEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => session.toggleCameraMode()}
-          className="flex w-full items-center justify-between rounded-xl border border-[#24325C] bg-[#111A36] px-3.5 py-2.5 text-sm font-semibold text-white"
-        >
-          <span>Third-Person Camera (V)</span>
-          <span className={profile.thirdPersonCamera ? 'text-cyan-400' : 'text-slate-500'}>
-            {profile.thirdPersonCamera ? '3RD PERSON' : '1ST PERSON'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="h-12 w-full rounded-xl bg-cyan-400 text-sm font-extrabold text-[#050816] hover:bg-cyan-300"
-        >
-          RESUME GAME
-        </button>
-        <button
-          type="button"
-          onClick={onSaveAndMenu}
-          className="h-11 w-full rounded-xl border border-[#24325C] bg-[#111A36] text-sm font-bold text-slate-200 hover:border-cyan-400"
-        >
-          SAVE & RETURN TO MENU
-        </button>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="h-11 w-full rounded-xl border border-rose-500/40 bg-rose-950/30 text-sm font-bold text-rose-300 hover:bg-rose-950/60"
-        >
-          LOGOUT
-        </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-11 flex-1 rounded-sm border border-white/60 bg-white/15 text-xs font-extrabold tracking-wide text-white hover:bg-white/25"
+            >
+              Resume Game
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="h-11 rounded-sm border border-rose-400/50 bg-rose-950/40 px-3 text-xs font-bold text-rose-200 hover:bg-rose-900/60"
+            >
+              Logout
+            </button>
+          </div>
+        </div>
       </div>
-    </Shell>
+    </div>
   );
 };

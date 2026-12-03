@@ -347,13 +347,15 @@ data class CommanderProfile(
                     when (GameCatalog.getItem(slot.itemId)?.category) {
                         ItemCategory.TOOL -> 0
                         ItemCategory.WEAPON -> 1
-                        ItemCategory.ARMOR -> 2
-                        ItemCategory.SUIT -> 3
-                        ItemCategory.FOOD -> 4
-                        ItemCategory.TECH -> 5
-                        ItemCategory.MATERIAL -> 6
-                        ItemCategory.BLOCK -> 7
-                        null -> 8
+                        ItemCategory.THROWABLE -> 2
+                        ItemCategory.ARMOR -> 3
+                        ItemCategory.SUIT -> 4
+                        ItemCategory.FOOD -> 5
+                        ItemCategory.SPECIAL -> 6
+                        ItemCategory.TECH -> 7
+                        ItemCategory.MATERIAL -> 8
+                        ItemCategory.BLOCK -> 9
+                        null -> 10
                     }
                 },
                 { slot -> GameCatalog.getItem(slot.itemId)?.name ?: slot.itemId },
@@ -439,6 +441,14 @@ data class CommanderProfile(
             list[3] = InventorySlot("TORCH", 8)
             list[4] = InventorySlot("CRAFTING_TABLE", 1)
             list[5] = InventorySlot("APPLE", 4)
+            list[6] = InventorySlot("weapon_plasma_blaster", 1)
+            list[7] = InventorySlot("throw_fizz_bottle", 6)
+            list[8] = InventorySlot("throw_smooth_stone", 8)
+            list[9] = InventorySlot("PLASMA_CELL", 24)
+            list[10] = InventorySlot("weapon_foam_mallet", 1)
+            list[11] = InventorySlot("throw_potion_bottle", 4)
+            list[12] = InventorySlot("throw_plasma_orb", 4)
+            list[13] = InventorySlot("MED_SPRAY", 2)
             return list
         }
     }

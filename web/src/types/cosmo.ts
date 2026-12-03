@@ -1,7 +1,17 @@
 export interface CatalogItem {
   id: string;
   name: string;
-  category: 'BLOCK' | 'TOOL' | 'WEAPON' | 'ARMOR' | 'SUIT' | 'FOOD' | 'MATERIAL' | 'TECH';
+  category:
+    | 'BLOCK'
+    | 'TOOL'
+    | 'WEAPON'
+    | 'THROWABLE'
+    | 'SPECIAL'
+    | 'ARMOR'
+    | 'SUIT'
+    | 'FOOD'
+    | 'MATERIAL'
+    | 'TECH';
   maxStack: number;
   blockId: number;
   toolType: string;
@@ -15,6 +25,10 @@ export interface CatalogItem {
   foodRestore: number;
   healRestore: number;
   fuelTicks: number;
+  magazineSize?: number;
+  ammoItemId?: string;
+  isThrowable?: boolean;
+  fireRateSeconds?: number;
   colorHex: string;
 }
 
@@ -161,9 +175,27 @@ export interface HudSnapshot {
   playerY: number;
   playerZ: number;
   flyMode: boolean;
+  fastMode?: boolean;
+  noclipMode?: boolean;
+  interactRange?: number;
+  entityCount?: number;
+  targetBlockLight?: number;
+  worldSeed?: number;
+  yawDeg?: number;
+  pitchDeg?: number;
   sprintMode: boolean;
   sneakMode: boolean;
   thirdPerson: boolean;
+  heldItemId?: string;
+  heldItemName?: string;
+  isHeldBlaster?: boolean;
+  isHeldThrowable?: boolean;
+  isHeldSpecialUsable?: boolean;
+  heldClipAmmo?: number;
+  heldClipMax?: number;
+  reserveAmmoCount?: number;
+  isReloading?: boolean;
+  reloadProgress?: number;
 }
 
 export interface AtmosphereState {

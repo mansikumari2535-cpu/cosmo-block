@@ -59,11 +59,12 @@ object ChunkMesher {
                     )
 
                     val lightVal = world.getBlockLight(wx, wy, wz).toFloat() / 15f
-                    val lightShade = (0.45f + lightVal * 0.55f).coerceIn(0.1f, 1.0f)
-                    val pr = (red(block.primaryColor) * lightShade)
-                    val pg = (green(block.primaryColor) * lightShade)
-                    val pb = (blue(block.primaryColor) * lightShade)
-                    val pa = if (isTrans) 0.8f else 1.0f
+                    val baseLight = if (block.emissive) 0.96f else (0.45f + lightVal * 0.55f).coerceIn(0.18f, 1.0f)
+                    val pa = when {
+                        block == BlockType.WATER -> 0.78f
+                        block == BlockType.GLASS || block == BlockType.ICE || block == BlockType.RING_ICE -> 0.88f
+                        else -> 1.0f
+                    }
 
                     val targetVerts = if (isTrans) transPosList else opaquePosList
                     val targetIndices = if (isTrans) transIdxList else opaqueIdxList
@@ -71,6 +72,17 @@ object ChunkMesher {
 
                     for (faceIdx in 0..5) {
                         if (neighbors[faceIdx]) continue // Culled
+                        val dirShade = when (faceIdx) {
+                            0 -> 1.00f // TOP
+                            1 -> 0.62f // BOTTOM
+                            2, 3 -> 0.86f // NORTH, SOUTH
+                            else -> 0.76f // WEST, EAST
+                        }
+                        val faceLight = if (block.emissive) 0.98f else (baseLight * dirShade).coerceIn(0.14f, 1.0f)
+                        val pr = faceLight
+                        val pg = faceLight
+                        val pb = faceLight
+
                         val face = VoxelTextureAtlas.BlockFace.entries[faceIdx]
                         val uv = VoxelTextureAtlas.getUVBounds(VoxelTextureAtlas.getTileId(block, face))
 

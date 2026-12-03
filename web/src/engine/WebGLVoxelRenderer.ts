@@ -131,6 +131,7 @@ const WORLD_FS = `
   varying vec3 vWorldPos;
   void main() {
     vec4 tex = texture2D(uTexture, vUv);
+    if (tex.a * vColor.a < 0.08) discard;
     vec3 lit = tex.rgb * vColor.rgb * uAmbientLight;
     float dist = length(vWorldPos - uViewPos);
     float fogFactor = clamp(1.0 - exp(-pow(dist * uFogDensity, 2.0)), 0.0, 1.0);
@@ -171,6 +172,7 @@ const ENTITY_FS = `
       vec4 tex = texture2D(uTexture, vUv);
       base = vec4(tex.rgb * uColor.rgb, tex.a * uColor.a);
     }
+    if (base.a < 0.1) discard;
     if (uUnlit > 0.5) {
       gl_FragColor = base;
       return;
@@ -207,6 +209,7 @@ export class WebGLVoxelRenderer {
   private flatShader: ShaderProg;
 
   private blockAtlasTex: WebGLTexture | null = null;
+  private itemAtlasTex: WebGLTexture | null = null;
   private mobAtlasTex: WebGLTexture | null = null;
 
   private cubeVbo: WebGLBuffer | null = null;
@@ -241,6 +244,7 @@ export class WebGLVoxelRenderer {
     this.flatShader = this.compileProgram(FLAT_VS, FLAT_FS);
 
     this.uploadBlockAtlas();
+    this.uploadItemAtlas();
     this.uploadMobAtlas();
     this.initStaticGeometry();
   }
@@ -308,6 +312,23 @@ export class WebGLVoxelRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     this.blockAtlasTex = tex;
+  }
+
+  private uploadItemAtlas() {
+    const gl = this.gl;
+    const w = cosmoBridge.getItemAtlasWidth();
+    const h = cosmoBridge.getItemAtlasHeight();
+    const signed = cosmoBridge.getItemAtlasRgba();
+    const rgba = new Uint8Array(signed.buffer, signed.byteOffset, signed.byteLength);
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    this.itemAtlasTex = tex;
   }
 
   private uploadMobAtlas() {
@@ -790,6 +811,35 @@ export class WebGLVoxelRenderer {
       }
     }
 
+    const throwData = session.getThrowablePartsBuffer();
+    if (throwData.length > 0) {
+      gl.uniform1f(this.entityShader.uniform('uUseTexture'), 0);
+      gl.uniform4f(this.entityShader.uniform('uTexRect'), 0, 0, 1, 1);
+      for (let i = 0; i + 15 < throwData.length; i += 16) {
+        const wx = throwData[i], wy = throwData[i + 1], wz = throwData[i + 2];
+        const rxDeg = throwData[i + 3], ryDeg = throwData[i + 4], rzDeg = throwData[i + 5];
+        const lx = throwData[i + 6], ly = throwData[i + 7], lz = throwData[i + 8];
+        const sx = throwData[i + 9], sy = throwData[i + 10], sz = throwData[i + 11];
+        const r = throwData[i + 12], g = throwData[i + 13], b = throwData[i + 14];
+        const unlit = throwData[i + 15] > 0.5;
+
+        mat4Identity(this.modelMatrix);
+        mat4Translate(this.modelMatrix, wx, wy, wz);
+        if (ryDeg !== 0) mat4RotateAxis(this.modelMatrix, ryDeg, 0, 1, 0);
+        if (rxDeg !== 0) mat4RotateAxis(this.modelMatrix, rxDeg, 1, 0, 0);
+        if (rzDeg !== 0) mat4RotateAxis(this.modelMatrix, rzDeg, 0, 0, 1);
+        if (lx !== 0 || ly !== 0 || lz !== 0) mat4Translate(this.modelMatrix, lx, ly, lz);
+        mat4Scale(this.modelMatrix, sx, sy, sz);
+        mat4Multiply(this.mvpMatrix, vpMatrix, this.modelMatrix);
+
+        gl.uniformMatrix4fv(this.entityShader.uniform('uMvp'), false, this.mvpMatrix);
+        gl.uniformMatrix4fv(this.entityShader.uniform('uModel'), false, this.modelMatrix);
+        gl.uniform4f(this.entityShader.uniform('uColor'), r, g, b, 1);
+        gl.uniform1f(this.entityShader.uniform('uUnlit'), unlit ? 1 : 0);
+        gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+
     gl.disableVertexAttribArray(posAttr);
     gl.disableVertexAttribArray(normAttr);
     gl.disableVertexAttribArray(uvAttr);
@@ -836,24 +886,47 @@ export class WebGLVoxelRenderer {
     gl.uniform3f(this.entityShader.uniform('uLightDir'), 0.4, 0.8, 0.5);
     gl.uniform3f(
       this.entityShader.uniform('uAmbientLight'),
-      Math.max(0.5, atmos.ambient[0]),
-      Math.max(0.52, atmos.ambient[1]),
-      Math.max(0.58, atmos.ambient[2])
+      Math.max(0.55, atmos.ambient[0]),
+      Math.max(0.57, atmos.ambient[1]),
+      Math.max(0.62, atmos.ambient[2])
     );
-    gl.uniform1f(this.entityShader.uniform('uUseTexture'), 0);
+    gl.uniform1i(this.entityShader.uniform('uTexture'), 0);
     gl.uniform1f(this.entityShader.uniform('uUnlit'), 0);
 
-    for (let i = 0; i + 10 < parts.length; i += 11) {
+    for (let i = 0; i + 19 < parts.length; i += 20) {
+      const texMode = parts[i];
       mat4Identity(this.modelMatrix);
-      mat4Translate(this.modelMatrix, parts[i], parts[i + 1], parts[i + 2]);
-      mat4RotateAxis(this.modelMatrix, parts[i + 7], 0, 1, 0);
-      mat4RotateAxis(this.modelMatrix, parts[i + 6], 1, 0, 0);
-      mat4Scale(this.modelMatrix, parts[i + 3], parts[i + 4], parts[i + 5]);
+      mat4Translate(this.modelMatrix, parts[i + 1], parts[i + 2], parts[i + 3]);
+      mat4RotateAxis(this.modelMatrix, parts[i + 8], 0, 1, 0);
+      mat4RotateAxis(this.modelMatrix, parts[i + 7], 1, 0, 0);
+      mat4Scale(this.modelMatrix, parts[i + 4], parts[i + 5], parts[i + 6]);
       mat4Multiply(this.mvpMatrix, projMatrix, this.modelMatrix);
       gl.uniformMatrix4fv(this.entityShader.uniform('uMvp'), false, this.mvpMatrix);
       gl.uniformMatrix4fv(this.entityShader.uniform('uModel'), false, this.modelMatrix);
-      gl.uniform4f(this.entityShader.uniform('uColor'), parts[i + 8], parts[i + 9], parts[i + 10], 1);
-      gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+      gl.uniform4f(this.entityShader.uniform('uColor'), parts[i + 9], parts[i + 10], parts[i + 11], 1);
+
+      if (texMode < 0.5) {
+        gl.uniform1f(this.entityShader.uniform('uUseTexture'), 0);
+        gl.uniform4f(this.entityShader.uniform('uTexRect'), 0, 0, 1, 1);
+        gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+      } else if (texMode < 1.5) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.blockAtlasTex);
+        gl.uniform1f(this.entityShader.uniform('uUseTexture'), 1);
+        const tu0 = parts[i + 12], tv0 = parts[i + 13], tu1 = parts[i + 14], tv1 = parts[i + 15];
+        const su0 = parts[i + 16], sv0 = parts[i + 17], su1 = parts[i + 18], sv1 = parts[i + 19];
+        gl.uniform4f(this.entityShader.uniform('uTexRect'), su0, sv0, su1 - su0, sv1 - sv0);
+        gl.drawElements(gl.TRIANGLES, 24, gl.UNSIGNED_SHORT, 0);
+        gl.uniform4f(this.entityShader.uniform('uTexRect'), tu0, tv0, tu1 - tu0, tv1 - tv0);
+        gl.drawElements(gl.TRIANGLES, 12, gl.UNSIGNED_SHORT, 48);
+      } else {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.itemAtlasTex);
+        gl.uniform1f(this.entityShader.uniform('uUseTexture'), 1);
+        const tu0 = parts[i + 12], tv0 = parts[i + 13], tu1 = parts[i + 14], tv1 = parts[i + 15];
+        gl.uniform4f(this.entityShader.uniform('uTexRect'), tu0, tv0, tu1 - tu0, tv1 - tv0);
+        gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+      }
     }
 
     gl.disableVertexAttribArray(posAttr);
@@ -888,6 +961,7 @@ export class WebGLVoxelRenderer {
     this.clearChunks();
     const gl = this.gl;
     if (this.blockAtlasTex) gl.deleteTexture(this.blockAtlasTex);
+    if (this.itemAtlasTex) gl.deleteTexture(this.itemAtlasTex);
     if (this.mobAtlasTex) gl.deleteTexture(this.mobAtlasTex);
     if (this.cubeVbo) gl.deleteBuffer(this.cubeVbo);
     if (this.cubeIbo) gl.deleteBuffer(this.cubeIbo);

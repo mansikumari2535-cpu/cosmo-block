@@ -3,7 +3,9 @@ package com.example.engine.pipeline
 import android.graphics.Color
 import android.opengl.GLES20
 import android.opengl.Matrix
+import com.example.data.BlockType
 import com.example.data.ItemCategory
+import com.example.data.ToolType
 import com.example.engine.AtmosphereState
 import com.example.engine.ChunkMesher
 import com.example.engine.GameSimulation
@@ -13,6 +15,7 @@ import com.example.engine.ChunkMeshAndroid
 import com.example.engine.PlanetWorld
 import com.example.engine.VoxelTextureAtlas
 import com.example.engine.VoxelTextureAtlasAndroid
+import com.example.ui.ItemIconPixels
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -38,6 +41,7 @@ class VoxelRenderPipeline {
     private lateinit var flatShader: ShaderProgram
 
     private var atlasTextureId = 0
+    private var itemAtlasTextureId = 0
     private var mobAtlasTextureId = 0
     private var cachedPlanetId: String = ""
     private var cachedSeed: Long = -1L
@@ -66,8 +70,30 @@ class VoxelRenderPipeline {
         flatShader = ShaderProgram(FLAT_VS, FLAT_FS, "FlatOverlayShader")
 
         atlasTextureId = VoxelTextureAtlasAndroid.createAndUploadTexture()
+        itemAtlasTextureId = uploadItemAtlasTexture()
         mobAtlasTextureId = MobTextureAtlasAndroid.createAndUploadTexture()
         initStaticGeometry()
+    }
+
+    private fun uploadItemAtlasTexture(): Int {
+        val rgba = ItemIconPixels.buildItemAtlasRgbaBytes()
+        val buf = ByteBuffer.allocateDirect(rgba.size).order(ByteOrder.nativeOrder())
+        buf.put(rgba)
+        buf.position(0)
+        val texIds = IntArray(1)
+        GLES20.glGenTextures(1, texIds, 0)
+        val texId = texIds[0]
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
+            ItemIconPixels.ATLAS_WIDTH, ItemIconPixels.ATLAS_HEIGHT, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf
+        )
+        return texId
     }
 
     fun renderFrame(simulation: GameSimulation, camera: Camera3D, atmosphere: AtmosphereState) {
@@ -452,12 +478,34 @@ class VoxelRenderPipeline {
             MobModelRenderer.drawMob(e, simulation, mobDrawer)
         }
 
-        // 4. Projectiles & Particles
+        // 4. Projectiles, Tumbling Throwables & Particles
         for (p in simulation.snapshotProjectiles()) {
             drawLitCube(
-                camera.vpMatrix, p.x, p.y, p.z, 0.30f, 0.16f, 0.45f, 0f,
+                camera.vpMatrix, p.x, p.y, p.z, p.size, p.size * 0.72f, p.size * 1.45f, 0f,
                 Color.red(p.color) / 255f, Color.green(p.color) / 255f, Color.blue(p.color) / 255f, 1f, unlit = true
             )
+        }
+        for (t in simulation.snapshotThrowables()) {
+            val rxDeg = Math.toDegrees(t.rotX.toDouble()).toFloat()
+            val ryDeg = Math.toDegrees(t.rotY.toDouble()).toFloat()
+            val rzDeg = Math.toDegrees(t.rotZ.toDouble()).toFloat()
+            val pr = Color.red(t.primaryColor) / 255f
+            val pg = Color.green(t.primaryColor) / 255f
+            val pb = Color.blue(t.primaryColor) / 255f
+            val ar = Color.red(t.accentColor) / 255f
+            val ag = Color.green(t.accentColor) / 255f
+            val ab = Color.blue(t.accentColor) / 255f
+            if (t.isBottle) {
+                // Tumbling 3D bottle: body + glass neck + colored cap
+                drawRotatedThrowablePart(camera.vpMatrix, t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.21f, 0.34f, 0.21f, pr, pg, pb, unlit = false)
+                drawRotatedThrowablePart(camera.vpMatrix, t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0.22f, 0f, 0.11f, 0.13f, 0.11f, 0.85f, 0.94f, 1.0f, unlit = false)
+                drawRotatedThrowablePart(camera.vpMatrix, t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0.30f, 0f, 0.13f, 0.06f, 0.13f, ar, ag, ab, unlit = false)
+            } else if (t.isOrb) {
+                drawRotatedThrowablePart(camera.vpMatrix, t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.28f, 0.28f, 0.28f, pr, pg, pb, unlit = true)
+                drawRotatedThrowablePart(camera.vpMatrix, t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.15f, 0.15f, 0.15f, ar, ag, ab, unlit = true)
+            } else {
+                drawRotatedThrowablePart(camera.vpMatrix, t.x, t.y, t.z, rxDeg, ryDeg, rzDeg, 0f, 0f, 0f, 0.26f, 0.18f, 0.24f, pr, pg, pb, unlit = false)
+            }
         }
         for (pt in simulation.snapshotParticles()) {
             val s = pt.size * (pt.life / pt.maxLife).coerceIn(0.2f, 1f)
@@ -494,6 +542,36 @@ class VoxelRenderPipeline {
         GLES20.glDisableVertexAttribArray(posAttr)
     }
 
+    private fun drawFpPart(
+        projMatrix: FloatArray,
+        ax: Float, ay: Float, az: Float,
+        rxDeg: Float, ryDeg: Float,
+        lx: Float, ly: Float, lz: Float,
+        sx: Float, sy: Float, sz: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        val rx = rxDeg * PI.toFloat() / 180f
+        val ry = ryDeg * PI.toFloat() / 180f
+        val y1 = ly * cos(rx) - lz * sin(rx)
+        val z1 = ly * sin(rx) + lz * cos(rx)
+        val wx = lx * cos(ry) + z1 * sin(ry)
+        val wz = -lx * sin(ry) + z1 * cos(ry)
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, ax + wx, ay + y1, az + wz)
+        Matrix.rotateM(modelMatrix, 0, ryDeg, 0f, 1f, 0f)
+        Matrix.rotateM(modelMatrix, 0, rxDeg, 1f, 0f, 0f)
+        Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+        Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, modelMatrix, 0)
+        litEntityShader.setMat4("uMvp", mvpMatrix)
+        litEntityShader.setMat4("uModel", modelMatrix)
+        litEntityShader.setVec4("uColor", r, g, b, 1f)
+        litEntityShader.setFloat("uUnlit", 0f)
+        litEntityShader.setFloat("uUseTexture", 0f)
+        litEntityShader.setVec4("uTexRect", 0f, 0f, 1f, 1f)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
+    }
+
     private fun renderFirstPersonTool(simulation: GameSimulation, camera: Camera3D, atmosphere: AtmosphereState) {
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
         litEntityShader.use()
@@ -511,85 +589,230 @@ class VoxelRenderPipeline {
         litEntityShader.setVec3("uLightDir", 0.4f, 0.8f, 0.5f)
         litEntityShader.setVec3(
             "uAmbientLight",
-            atmosphere.ambientR.coerceAtLeast(0.50f),
-            atmosphere.ambientG.coerceAtLeast(0.52f),
-            atmosphere.ambientB.coerceAtLeast(0.58f)
+            atmosphere.ambientR.coerceAtLeast(0.55f),
+            atmosphere.ambientG.coerceAtLeast(0.57f),
+            atmosphere.ambientB.coerceAtLeast(0.62f)
         )
-        litEntityShader.setVec4("uTexRect", 0f, 0f, 1f, 1f)
-        litEntityShader.setFloat("uUseTexture", 0f)
+        litEntityShader.setInt("uTexture", 0)
 
         val swing = sin(simulation.swingAnim * PI.toFloat())
-        val bob = sin(simulation.walkAnim) * 0.024f
-        val hc = simulation.heldItemColor
-        val hr = Color.red(hc) / 255f
-        val hg = Color.green(hc) / 255f
-        val hb = Color.blue(hc) / 255f
+        val bobX = cos(simulation.walkAnim * 0.5f) * 0.015f
+        val bobY = sin(simulation.walkAnim) * 0.024f
+        val itemId = simulation.heldItemId
 
-        when (simulation.heldItemCategory) {
-            ItemCategory.BLOCK -> {
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, 0.44f - swing * 0.14f, -0.34f + bob - swing * 0.16f, -0.72f)
-                Matrix.rotateM(modelMatrix, 0, 24f - swing * 35f, 0f, 1f, 0f)
-                Matrix.rotateM(modelMatrix, 0, -14f, 1f, 0f, 0f)
-                Matrix.scaleM(modelMatrix, 0, 0.26f, 0.26f, 0.26f)
-                Matrix.multiplyMM(mvpMatrix, 0, camera.projMatrix, 0, modelMatrix, 0)
-                litEntityShader.setMat4("uMvp", mvpMatrix)
-                litEntityShader.setMat4("uModel", modelMatrix)
-                litEntityShader.setVec4("uColor", hr, hg, hb, 1f)
-                litEntityShader.setFloat("uUnlit", 0f)
-                GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
-            }
-            ItemCategory.WEAPON -> {
-                // Sword hilt + blade
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, 0.42f - swing * 0.14f, -0.36f + bob - swing * 0.16f, -0.68f)
-                Matrix.rotateM(modelMatrix, 0, -24f - swing * 56f, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, 16f, 0f, 1f, 0f)
-                Matrix.scaleM(modelMatrix, 0, 0.07f, 0.18f, 0.07f)
-                Matrix.multiplyMM(mvpMatrix, 0, camera.projMatrix, 0, modelMatrix, 0)
-                litEntityShader.setMat4("uMvp", mvpMatrix)
-                litEntityShader.setMat4("uModel", modelMatrix)
-                litEntityShader.setVec4("uColor", 0.46f, 0.30f, 0.16f, 1f)
-                litEntityShader.setFloat("uUnlit", 0f)
-                GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
+        val sc = simulation.suitColor
+        val sr = (Color.red(sc) / 255f).coerceIn(0.18f, 0.92f)
+        val sg = (Color.green(sc) / 255f).coerceIn(0.18f, 0.92f)
+        val sb = (Color.blue(sc) / 255f).coerceIn(0.24f, 0.98f)
+        val skinR = 0.87f
+        val skinG = 0.69f
+        val skinB = 0.54f
 
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, 0.42f - swing * 0.14f, -0.14f + bob - swing * 0.16f, -0.74f)
-                Matrix.rotateM(modelMatrix, 0, -24f - swing * 56f, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, 16f, 0f, 1f, 0f)
-                Matrix.scaleM(modelMatrix, 0, 0.10f, 0.38f, 0.04f)
-                Matrix.multiplyMM(mvpMatrix, 0, camera.projMatrix, 0, modelMatrix, 0)
-                litEntityShader.setMat4("uMvp", mvpMatrix)
-                litEntityShader.setMat4("uModel", modelMatrix)
-                litEntityShader.setVec4("uColor", hr, hg, hb, 1f)
-                litEntityShader.setFloat("uUnlit", 0f)
-                GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
-            }
-            else -> {
-                // Tool handle + head
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, 0.42f - swing * 0.12f, -0.34f + bob - swing * 0.15f, -0.68f)
-                Matrix.rotateM(modelMatrix, 0, -24f - swing * 52f, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, 18f, 0f, 1f, 0f)
-                Matrix.scaleM(modelMatrix, 0, 0.08f, 0.38f, 0.08f)
-                Matrix.multiplyMM(mvpMatrix, 0, camera.projMatrix, 0, modelMatrix, 0)
-                litEntityShader.setMat4("uMvp", mvpMatrix)
-                litEntityShader.setMat4("uModel", modelMatrix)
-                litEntityShader.setVec4("uColor", 0.52f, 0.36f, 0.20f, 1f)
-                litEntityShader.setFloat("uUnlit", 0f)
-                GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
+        if (itemId.isBlank()) {
+            val ax = 0.44f + bobX - swing * 0.16f
+            val ay = -0.34f + bobY - swing * 0.10f
+            val az = -0.60f - swing * 0.14f
+            val rx = -58f - swing * 38f
+            val ry = 22f + swing * 16f
+            drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.06f, 0f, 0.14f, 0.30f, 0.14f, skinR, skinG, skinB)
+            drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.14f, 0f, 0.16f, 0.18f, 0.16f, sr, sg, sb)
+        } else {
+            val heldBlock = simulation.selectedBlock
+            val isFlatFixture = heldBlock == BlockType.TORCH ||
+                heldBlock == BlockType.REDSTONE_TORCH ||
+                heldBlock == BlockType.LEVER_OFF ||
+                heldBlock == BlockType.LEVER_ON ||
+                heldBlock == BlockType.REDSTONE_WIRE ||
+                heldBlock == BlockType.REDSTONE_WIRE_ON
 
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, 0.42f - swing * 0.12f, -0.15f + bob - swing * 0.15f, -0.72f)
-                Matrix.rotateM(modelMatrix, 0, -24f - swing * 52f, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, 18f, 0f, 1f, 0f)
-                Matrix.scaleM(modelMatrix, 0, 0.28f, 0.09f, 0.09f)
-                Matrix.multiplyMM(mvpMatrix, 0, camera.projMatrix, 0, modelMatrix, 0)
-                litEntityShader.setMat4("uMvp", mvpMatrix)
-                litEntityShader.setMat4("uModel", modelMatrix)
-                litEntityShader.setVec4("uColor", hr, hg, hb, 1f)
-                litEntityShader.setFloat("uUnlit", 0f)
-                GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
+            val hc = simulation.heldItemColor
+            val hr = Color.red(hc) / 255f
+            val hg = Color.green(hc) / 255f
+            val hb = Color.blue(hc) / 255f
+
+            when {
+                heldBlock != null && !isFlatFixture -> {
+                    val ax = 0.45f + bobX - swing * 0.15f
+                    val ay = -0.34f + bobY - swing * 0.16f
+                    val az = -0.72f - swing * 0.08f
+                    val topUv = VoxelTextureAtlas.getUVBounds(VoxelTextureAtlas.getTileId(heldBlock, VoxelTextureAtlas.BlockFace.TOP))
+                    val sideUv = VoxelTextureAtlas.getUVBounds(VoxelTextureAtlas.getTileId(heldBlock, VoxelTextureAtlas.BlockFace.SOUTH))
+
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, atlasTextureId)
+                    Matrix.setIdentityM(modelMatrix, 0)
+                    Matrix.translateM(modelMatrix, 0, ax, ay, az)
+                    Matrix.rotateM(modelMatrix, 0, 26f - swing * 32f, 0f, 1f, 0f)
+                    Matrix.rotateM(modelMatrix, 0, -12f - swing * 24f, 1f, 0f, 0f)
+                    Matrix.scaleM(modelMatrix, 0, 0.25f, 0.25f, 0.25f)
+                    Matrix.multiplyMM(mvpMatrix, 0, camera.projMatrix, 0, modelMatrix, 0)
+                    litEntityShader.setMat4("uMvp", mvpMatrix)
+                    litEntityShader.setMat4("uModel", modelMatrix)
+                    litEntityShader.setVec4("uColor", 1f, 1f, 1f, 1f)
+                    litEntityShader.setFloat("uUnlit", 0f)
+                    litEntityShader.setFloat("uUseTexture", 1f)
+                    litEntityShader.setVec4("uTexRect", sideUv.u0, sideUv.v0, sideUv.u1 - sideUv.u0, sideUv.v1 - sideUv.v0)
+                    GLES20.glDrawElements(GLES20.GL_TRIANGLES, 24, GLES20.GL_UNSIGNED_SHORT, 0)
+                    litEntityShader.setVec4("uTexRect", topUv.u0, topUv.v0, topUv.u1 - topUv.u0, topUv.v1 - topUv.v0)
+                    GLES20.glDrawElements(GLES20.GL_TRIANGLES, 12, GLES20.GL_UNSIGNED_SHORT, 48)
+
+                    drawFpPart(camera.projMatrix, 0.56f + bobX - swing * 0.14f, -0.50f + bobY - swing * 0.12f, -0.52f, -54f - swing * 24f, 20f, 0f, 0f, 0f, 0.13f, 0.24f, 0.13f, skinR, skinG, skinB)
+                }
+                itemId == "STICK" || itemId == "BLAZE_ROD" -> {
+                    val ax = 0.43f + bobX - swing * 0.14f
+                    val ay = -0.32f + bobY - swing * 0.15f
+                    val az = -0.66f - swing * 0.08f
+                    val rx = -28f - swing * 52f
+                    val ry = 18f + swing * 12f
+                    val rr = if (itemId == "BLAZE_ROD") 1.0f else 0.55f
+                    val rg = if (itemId == "BLAZE_ROD") 0.72f else 0.37f
+                    val rb = if (itemId == "BLAZE_ROD") 0.10f else 0.20f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.03f, 0.11f, 0.14f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.04f, 0f, 0.055f, 0.42f, 0.055f, rr, rg, rb)
+                }
+                simulation.equippedToolType == ToolType.PICKAXE -> {
+                    val ax = 0.43f + bobX - swing * 0.14f
+                    val ay = -0.33f + bobY - swing * 0.15f
+                    val az = -0.66f - swing * 0.08f
+                    val rx = -24f - swing * 56f
+                    val ry = 18f + swing * 14f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.055f, 0.36f, 0.055f, 0.52f, 0.35f, 0.19f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.17f, 0f, 0.14f, 0.075f, 0.07f, hr, hg, hb)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.135f, -0.10f, 0.06f, 0.06f, 0.10f, hr * 0.92f, hg * 0.92f, hb * 0.92f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.135f, 0.10f, 0.06f, 0.06f, 0.10f, hr * 0.92f, hg * 0.92f, hb * 0.92f)
+                }
+                simulation.equippedToolType == ToolType.AXE -> {
+                    val ax = 0.43f + bobX - swing * 0.14f
+                    val ay = -0.33f + bobY - swing * 0.15f
+                    val az = -0.66f - swing * 0.08f
+                    val rx = -24f - swing * 56f
+                    val ry = 18f + swing * 14f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.055f, 0.36f, 0.055f, 0.52f, 0.35f, 0.19f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.14f, -0.02f, 0.075f, 0.11f, 0.10f, hr * 0.85f, hg * 0.85f, hb * 0.85f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.11f, -0.10f, 0.045f, 0.17f, 0.10f, hr, hg, hb)
+                }
+                simulation.equippedToolType == ToolType.SHOVEL -> {
+                    val ax = 0.43f + bobX - swing * 0.14f
+                    val ay = -0.34f + bobY - swing * 0.15f
+                    val az = -0.66f - swing * 0.08f
+                    val rx = -26f - swing * 52f
+                    val ry = 18f + swing * 12f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.01f, 0f, 0.05f, 0.36f, 0.05f, 0.52f, 0.35f, 0.19f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.21f, 0f, 0.12f, 0.15f, 0.045f, hr, hg, hb)
+                }
+                itemId == "weapon_foam_mallet" -> {
+                    val ax = 0.43f + bobX - swing * 0.14f
+                    val ay = -0.34f + bobY - swing * 0.16f
+                    val az = -0.66f - swing * 0.08f
+                    val rx = -22f - swing * 62f
+                    val ry = 18f + swing * 12f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.02f, -0.15f, 0.02f, 0.11f, 0.13f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.055f, 0.36f, 0.055f, 0.55f, 0.37f, 0.20f)
+                    // Oversized cartoon red & yellow mallet head
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.21f, 0f, 0.18f, 0.17f, 0.28f, 0.92f, 0.22f, 0.22f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.21f, -0.14f, 0.19f, 0.18f, 0.04f, 0.98f, 0.80f, 0.08f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.21f, 0.14f, 0.19f, 0.18f, 0.04f, 0.98f, 0.80f, 0.08f)
+                }
+                simulation.equippedToolType == ToolType.BATON -> {
+                    val ax = 0.43f + bobX - swing * 0.14f
+                    val ay = -0.34f + bobY - swing * 0.15f
+                    val az = -0.66f - swing * 0.08f
+                    val rx = -24f - swing * 58f
+                    val ry = 16f + swing * 14f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.02f, -0.14f, 0.02f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.09f, 0f, 0.06f, 0.16f, 0.06f, 0.15f, 0.18f, 0.24f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.14f, 0f, 0.055f, 0.36f, 0.055f, 0.75f, 0.82f, 0.90f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.32f, 0f, 0.085f, 0.08f, 0.085f, hr, hg, hb)
+                }
+                simulation.equippedToolType == ToolType.BLASTER -> {
+                    val recoilZ = swing * 0.07f
+                    val recoilRx = swing * 16f
+                    val ax = 0.40f + bobX
+                    val ay = -0.30f + bobY + swing * 0.04f
+                    val az = -0.64f + recoilZ
+                    val rx = -6f + recoilRx
+                    val ry = 10f
+                    // Player hand + blaster grip
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.01f, -0.11f, 0.06f, 0.10f, 0.13f, 0.10f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.09f, 0.07f, 0.065f, 0.15f, 0.08f, 0.16f, 0.20f, 0.28f)
+                    // Main receiver & barrel
+                    val bodyW = if (itemId == "weapon_gravity_launcher") 0.13f else 0.095f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.02f, -0.03f, bodyW, 0.11f, 0.34f, 0.26f, 0.32f, 0.42f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.04f, -0.18f, bodyW * 0.72f, 0.07f, 0.18f, 0.14f, 0.18f, 0.26f)
+                    // Glowing energy chamber & muzzle
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.055f, -0.02f, bodyW * 0.65f, 0.045f, 0.18f, hr, hg, hb)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.04f, -0.27f, bodyW * 0.6f, 0.06f, 0.04f, hr, hg, hb)
+                }
+                itemId == "throw_fizz_bottle" || itemId == "throw_potion_bottle" -> {
+                    val ax = 0.42f + bobX - swing * 0.12f
+                    val ay = -0.32f + bobY - swing * 0.14f
+                    val az = -0.64f - swing * 0.06f
+                    val rx = -14f - swing * 32f
+                    val ry = 18f - swing * 12f
+                    val capR = if (itemId == "throw_fizz_bottle") 0.88f else 0.68f
+                    val capG = if (itemId == "throw_fizz_bottle") 0.16f else 0.95f
+                    val capB = if (itemId == "throw_fizz_bottle") 0.16f else 0.80f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.03f, -0.08f, 0.03f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.02f, 0f, 0.13f, 0.20f, 0.13f, hr, hg, hb)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.11f, 0f, 0.07f, 0.08f, 0.07f, 0.85f, 0.94f, 1.0f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.16f, 0f, 0.085f, 0.04f, 0.085f, capR, capG, capB)
+                }
+                itemId == "throw_smooth_stone" -> {
+                    val ax = 0.42f + bobX - swing * 0.12f
+                    val ay = -0.33f + bobY - swing * 0.14f
+                    val az = -0.64f - swing * 0.06f
+                    val rx = -12f - swing * 30f
+                    val ry = 22f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.03f, -0.09f, 0.04f, 0.12f, 0.12f, 0.12f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.01f, 0f, 0.16f, 0.11f, 0.15f, hr, hg, hb)
+                }
+                itemId == "throw_plasma_orb" -> {
+                    val ax = 0.42f + bobX - swing * 0.12f
+                    val ay = -0.32f + bobY - swing * 0.14f
+                    val az = -0.64f - swing * 0.06f
+                    val rx = -12f - swing * 28f
+                    val ry = 24f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.03f, -0.09f, 0.04f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.02f, 0f, 0.16f, 0.16f, 0.16f, hr, hg, hb)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.02f, 0f, 0.09f, 0.09f, 0.09f, 1f, 1f, 1f)
+                }
+                simulation.equippedToolType == ToolType.SWORD || simulation.heldItemCategory == ItemCategory.WEAPON -> {
+                    val ax = 0.42f + bobX - swing * 0.14f
+                    val ay = -0.34f + bobY - swing * 0.16f
+                    val az = -0.66f - swing * 0.08f
+                    val rx = -24f - swing * 58f
+                    val ry = 16f + swing * 12f
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0.02f, -0.14f, 0.02f, 0.11f, 0.12f, 0.11f, skinR, skinG, skinB)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.09f, 0f, 0.055f, 0.15f, 0.055f, 0.46f, 0.30f, 0.16f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.01f, 0f, 0.19f, 0.045f, 0.075f, hr * 0.72f, hg * 0.72f, hb * 0.72f)
+                    drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.21f, 0f, 0.075f, 0.40f, 0.032f, hr, hg, hb)
+                }
+                else -> {
+                    val ax = 0.43f + bobX - swing * 0.13f
+                    val ay = -0.30f + bobY - swing * 0.14f
+                    val az = -0.66f - swing * 0.07f
+                    val uv = ItemIconPixels.getItemTileRect(itemId)
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, itemAtlasTextureId)
+                    Matrix.setIdentityM(modelMatrix, 0)
+                    Matrix.translateM(modelMatrix, 0, ax, ay, az)
+                    Matrix.rotateM(modelMatrix, 0, 22f - swing * 18f, 0f, 1f, 0f)
+                    Matrix.rotateM(modelMatrix, 0, -14f - swing * 36f, 1f, 0f, 0f)
+                    Matrix.scaleM(modelMatrix, 0, 0.22f, 0.22f, 0.035f)
+                    Matrix.multiplyMM(mvpMatrix, 0, camera.projMatrix, 0, modelMatrix, 0)
+                    litEntityShader.setMat4("uMvp", mvpMatrix)
+                    litEntityShader.setMat4("uModel", modelMatrix)
+                    litEntityShader.setVec4("uColor", 1f, 1f, 1f, 1f)
+                    litEntityShader.setFloat("uUnlit", 0f)
+                    litEntityShader.setFloat("uUseTexture", 1f)
+                    litEntityShader.setVec4("uTexRect", uv.u0, uv.v0, uv.u1 - uv.u0, uv.v1 - uv.v0)
+                    GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
+
+                    drawFpPart(camera.projMatrix, 0.54f + bobX - swing * 0.12f, -0.46f + bobY - swing * 0.12f, -0.54f, -54f - swing * 24f, 20f, 0f, 0f, 0f, 0.12f, 0.22f, 0.12f, skinR, skinG, skinB)
+                }
             }
         }
 
@@ -598,6 +821,31 @@ class VoxelRenderPipeline {
         GLES20.glDisableVertexAttribArray(posAttr)
         GLES20.glDisableVertexAttribArray(normAttr)
         GLES20.glDisableVertexAttribArray(uvAttr)
+    }
+
+    private fun drawRotatedThrowablePart(
+        vp: FloatArray,
+        wx: Float, wy: Float, wz: Float,
+        rxDeg: Float, ryDeg: Float, rzDeg: Float,
+        lx: Float, ly: Float, lz: Float,
+        sx: Float, sy: Float, sz: Float,
+        r: Float, g: Float, b: Float,
+        unlit: Boolean = false
+    ) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, wx, wy, wz)
+        Matrix.rotateM(modelMatrix, 0, ryDeg, 0f, 1f, 0f)
+        Matrix.rotateM(modelMatrix, 0, rxDeg, 1f, 0f, 0f)
+        Matrix.rotateM(modelMatrix, 0, rzDeg, 0f, 0f, 1f)
+        Matrix.translateM(modelMatrix, 0, lx, ly, lz)
+        Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+        Matrix.multiplyMM(mvpMatrix, 0, vp, 0, modelMatrix, 0)
+        litEntityShader.setMat4("uMvp", mvpMatrix)
+        litEntityShader.setMat4("uModel", modelMatrix)
+        litEntityShader.setVec4("uColor", r, g, b, 1f)
+        litEntityShader.setFloat("uUnlit", if (unlit) 1f else 0f)
+        litEntityShader.setFloat("uUseTexture", 0f)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, 36, GLES20.GL_UNSIGNED_SHORT, 0)
     }
 
     private fun drawLitCube(
@@ -856,6 +1104,7 @@ class VoxelRenderPipeline {
             varying vec3 vWorldPos;
             void main() {
                 vec4 tex = texture2D(uTexture, vUv);
+                if (tex.a * vColor.a < 0.08) discard;
                 vec3 lit = tex.rgb * vColor.rgb * uAmbientLight;
                 float dist = length(vWorldPos - uViewPos);
                 float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
@@ -897,6 +1146,7 @@ class VoxelRenderPipeline {
                     vec4 tex = texture2D(uTexture, vUv);
                     base = vec4(tex.rgb * uColor.rgb, tex.a * uColor.a);
                 }
+                if (base.a < 0.1) discard;
                 if (uUnlit > 0.5) {
                     gl_FragColor = base;
                     return;

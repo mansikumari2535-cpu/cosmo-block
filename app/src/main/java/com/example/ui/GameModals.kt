@@ -30,19 +30,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -158,19 +170,19 @@ private fun InventorySlotBox(
     slot: InventorySlot,
     selected: Boolean = false,
     placeholder: String = "",
-    highlightColor: Color = CosmoCyan,
+    highlightColor: Color = Color.White,
     testTag: String = "",
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) SpacePanel else Color(0xFF141926))
+            .size(38.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (selected) Color(0xFF444C5C) else Color(0xFF2A2E37))
             .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) highlightColor else SpaceBorder,
-                shape = RoundedCornerShape(6.dp)
+                width = if (selected) 2.dp else 1.5.dp,
+                color = if (selected) Color.White else Color(0xFF4F5563),
+                shape = RoundedCornerShape(2.dp)
             )
             .clickable(onClick = onClick)
             .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it },
@@ -180,7 +192,7 @@ private fun InventorySlotBox(
             MinecraftItemIcon(
                 itemId = slot.itemId,
                 contentDescription = GameCatalog.getItem(slot.itemId)?.name ?: slot.itemId,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(28.dp)
             )
             if (slot.count > 1) {
                 Text(
@@ -190,14 +202,14 @@ private fun InventorySlotBox(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .background(SpaceVoid.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
                         .padding(horizontal = 2.dp)
                 )
             }
         } else if (placeholder.isNotEmpty()) {
             Text(
                 text = placeholder,
-                color = TextSecondary.copy(alpha = 0.55f),
+                color = TextSecondary.copy(alpha = 0.6f),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -207,22 +219,27 @@ private fun InventorySlotBox(
 
 private enum class InventoryFilter(val label: String) {
     ALL("All"),
+    WEAPONS("Weapons"),
+    THROWABLE("Throwable Items"),
+    TOOLS("Tools"),
     BLOCKS("Blocks"),
-    GEAR("Tools & Armor"),
-    RESOURCES("Resources"),
-    FOOD("Food")
+    SPECIAL("Special Items"),
+    GEAR_FOOD("Armor & Food")
 }
 
 private fun matchesInventoryFilter(itemId: String, filter: InventoryFilter): Boolean {
     if (filter == InventoryFilter.ALL) return true
     if (itemId.isBlank()) return false
-    val cat = GameCatalog.getItem(itemId)?.category ?: return false
+    val item = GameCatalog.getItem(itemId) ?: return false
+    val cat = item.category
     return when (filter) {
         InventoryFilter.ALL -> true
+        InventoryFilter.WEAPONS -> cat == ItemCategory.WEAPON
+        InventoryFilter.THROWABLE -> cat == ItemCategory.THROWABLE || item.isThrowable
+        InventoryFilter.TOOLS -> cat == ItemCategory.TOOL
         InventoryFilter.BLOCKS -> cat == ItemCategory.BLOCK
-        InventoryFilter.GEAR -> cat == ItemCategory.TOOL || cat == ItemCategory.WEAPON || cat == ItemCategory.ARMOR || cat == ItemCategory.SUIT
-        InventoryFilter.RESOURCES -> cat == ItemCategory.MATERIAL || cat == ItemCategory.TECH
-        InventoryFilter.FOOD -> cat == ItemCategory.FOOD
+        InventoryFilter.SPECIAL -> cat == ItemCategory.SPECIAL || cat == ItemCategory.TECH || cat == ItemCategory.SUIT
+        InventoryFilter.GEAR_FOOD -> cat == ItemCategory.ARMOR || cat == ItemCategory.FOOD || cat == ItemCategory.MATERIAL
     }
 }
 
@@ -231,7 +248,7 @@ private fun ScrollableGridSlotCard(
     slot: InventorySlot,
     slotLabel: String,
     selected: Boolean,
-    accent: Color = CosmoCyan,
+    accent: Color = Color.White,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -239,14 +256,14 @@ private fun ScrollableGridSlotCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .height(60.dp)
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) SpacePanel else Color(0xFF141926))
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (selected) Color(0xFF444C5C) else Color(0xFF2A2E37))
             .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) accent else SpaceBorder,
-                shape = RoundedCornerShape(10.dp)
+                width = if (selected) 2.dp else 1.5.dp,
+                color = if (selected) Color.White else Color(0xFF4F5563),
+                shape = RoundedCornerShape(2.dp)
             )
             .clickable(onClick = onClick)
             .testTag(testTag)
@@ -256,7 +273,7 @@ private fun ScrollableGridSlotCard(
             Text(
                 text = slotLabel,
                 fontSize = 9.sp,
-                color = TextSecondary.copy(alpha = 0.45f),
+                color = TextSecondary.copy(alpha = 0.4f),
                 modifier = Modifier.align(Alignment.Center)
             )
         } else {
@@ -268,12 +285,12 @@ private fun ScrollableGridSlotCard(
                 MinecraftItemIcon(
                     itemId = slot.itemId,
                     contentDescription = item?.name ?: slot.itemId,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(28.dp)
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = item?.name ?: slot.itemId,
-                    fontSize = 9.sp,
+                    fontSize = 8.5.sp,
                     color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -286,9 +303,9 @@ private fun ScrollableGridSlotCard(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .background(SpaceVoid.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .align(Alignment.BottomEnd)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
                 )
             }
         }
@@ -398,19 +415,41 @@ fun InventoryModal(
         }
 
         if (activeTab == 1 && isCreative) {
-            val allItems = remember {
-                (GameCatalog.blockItems + GameCatalog.toolsAndWeapons + GameCatalog.armorPieces + GameCatalog.suits + GameCatalog.techItems + GameCatalog.foods + GameCatalog.materials)
-                    .distinctBy { it.id }
+            var creativeFilter by remember { mutableStateOf(InventoryFilter.ALL) }
+            val filteredCatalogItems = remember(creativeFilter) {
+                GameCatalog.items.filter { item -> matchesInventoryFilter(item.id, creativeFilter) }
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 150.dp),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 200.dp, max = 420.dp),
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                InventoryFilter.entries.forEach { filter ->
+                    FilterChip(
+                        selected = creativeFilter == filter,
+                        onClick = { creativeFilter = filter },
+                        label = { Text(filter.label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("creative_filter_${filter.name.lowercase()}")
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 156.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 200.dp, max = 385.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(allItems, key = { it.id }) { item ->
+                items(filteredCatalogItems, key = { it.id }) { item ->
+                    val subtitle = when {
+                        item.usesAmmo -> "${item.category.name} • DMG ${item.attackDamage} • ${item.magazineSize} Clip"
+                        item.isThrowable -> "THROWABLE • DMG ${item.attackDamage}"
+                        item.category == ItemCategory.WEAPON -> "WEAPON • DMG ${item.attackDamage}"
+                        else -> item.category.name
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -427,7 +466,7 @@ fun InventoryModal(
                             Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(item.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(item.category.name, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Text("+ GET", style = MaterialTheme.typography.labelMedium, color = CosmoCyan)
@@ -611,7 +650,7 @@ fun InventoryModal(
                             }
                         }
 
-                        // Category Filter Chips
+                        // Category Filter Chips (Weapons, Throwable Items, Tools, Blocks, Special Items, Armor & Food)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -622,7 +661,8 @@ fun InventoryModal(
                                 FilterChip(
                                     selected = activeFilter == filter,
                                     onClick = { activeFilter = filter },
-                                    label = { Text(filter.label, style = MaterialTheme.typography.labelSmall) }
+                                    label = { Text(filter.label, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("inv_filter_${filter.name.lowercase()}")
                                 )
                             }
                         }
@@ -686,12 +726,24 @@ fun InventoryModal(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = if (selectedItem != null && selectedSlotData != null) {
-                                        "${selectedItem.name} x${selectedSlotData.count} • ${selectedItem.description}"
-                                    } else {
+                                val inspectorText = when {
+                                    selectedItem == null || selectedSlotData == null ->
                                         "Tap any item to inspect, split, equip, or tap another slot to move/stack."
-                                    },
+                                    selectedItem.usesAmmo -> {
+                                        val ammoName = GameCatalog.getItem(selectedItem.ammoItemId)?.name ?: selectedItem.ammoItemId
+                                        "${selectedItem.name} • Blaster DMG ${selectedItem.attackDamage} • Clip ${selectedItem.magazineSize} ($ammoName)"
+                                    }
+                                    selectedItem.isThrowable ->
+                                        "${selectedItem.name} ×${selectedSlotData.count} • Throwable DMG ${selectedItem.attackDamage} • ${if (selectedItem.throwBreaksOnSettle) "Bounce & Shatter Stun" else "Bounce & Knockback"}"
+                                    selectedItem.category == ItemCategory.WEAPON ->
+                                        "${selectedItem.name} • Melee DMG ${selectedItem.attackDamage} + Arcade Knockback"
+                                    selectedItem.id == "MED_SPRAY" ->
+                                        "${selectedItem.name} ×${selectedSlotData.count} • Special Heal (+10 HP, +4 Hunger)"
+                                    else ->
+                                        "${selectedItem.name} ×${selectedSlotData.count} • ${selectedItem.category.name}"
+                                }
+                                Text(
+                                    text = inspectorText,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (selectedItem != null) CosmoCyan else TextSecondary,
                                     maxLines = 2,
@@ -1760,55 +1812,252 @@ fun MissionsModal(
 @Composable
 fun PauseModal(
     profile: CommanderProfile,
+    flyMode: Boolean,
+    fastMode: Boolean,
+    noclipMode: Boolean,
+    debugEnabled: Boolean,
+    interactRange: Float,
+    minimapEnabled: Boolean,
+    chatLogEnabled: Boolean,
+    onOpenChat: () -> Unit,
+    onOpenInventory: () -> Unit,
+    onDropHeldItem: () -> Unit,
+    onSaveAndExit: () -> Unit,
+    onToggleFly: () -> Unit,
+    onToggleFast: () -> Unit,
+    onToggleNoclip: () -> Unit,
+    onToggleDebug: () -> Unit,
+    onToggleCamera: () -> Unit,
+    onCycleRange: () -> Unit,
+    onToggleMinimap: () -> Unit,
+    onToggleChatLog: () -> Unit,
+    onToggleGameMode: () -> Unit,
     onToggleMusic: () -> Unit,
     onToggleSfx: () -> Unit,
-    onToggleCamera: () -> Unit,
-    onSaveAndExit: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    SpaceModalShell(title = "GAME PAUSED", accent = CosmoCyan, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    val menuItems = listOf(
+        PauseMenuEntry("Chat", Icons.Default.ChatBubbleOutline, null, false, "pause_chat_button", onOpenChat),
+        PauseMenuEntry("Inventory", Icons.Default.Backpack, null, false, "pause_inventory_button", onOpenInventory),
+        PauseMenuEntry("Drop", Icons.Default.ArrowDownward, null, false, "pause_drop_button", onDropHeldItem),
+        PauseMenuEntry("Exit", Icons.AutoMirrored.Filled.ExitToApp, null, false, "pause_exit_button", onSaveAndExit),
+        PauseMenuEntry("Toggle fly", Icons.Default.Flight, if (flyMode) "ON" else "OFF", flyMode, "pause_fly_button", onToggleFly),
+        PauseMenuEntry("Toggle fast", Icons.Default.Speed, if (fastMode) "ON" else "OFF", fastMode, "pause_fast_button", onToggleFast),
+        PauseMenuEntry("Toggle noclip", Icons.Default.LayersClear, if (noclipMode) "ON" else "OFF", noclipMode, "pause_noclip_button", onToggleNoclip),
+        PauseMenuEntry("Toggle debug", Icons.Default.BugReport, if (debugEnabled) "ON" else "OFF", debugEnabled, "pause_debug_button", onToggleDebug),
+        PauseMenuEntry("Change camera", Icons.Default.Cameraswitch, if (profile.thirdPersonCamera) "3RD" else "1ST", profile.thirdPersonCamera, "pause_camera_button", onToggleCamera),
+        PauseMenuEntry("Range select", Icons.Default.CenterFocusStrong, "${interactRange.toInt()}m", interactRange > 6f, "pause_range_button", onCycleRange),
+        PauseMenuEntry("Toggle minimap", Icons.Default.Map, if (minimapEnabled) "ON" else "OFF", minimapEnabled, "pause_minimap_button", onToggleMinimap),
+        PauseMenuEntry("Toggle chat log", Icons.Default.Forum, if (chatLogEnabled) "ON" else "OFF", chatLogEnabled, "pause_chatlog_button", onToggleChatLog)
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.72f))
+                .padding(12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(4.dp)),
+                shape = RoundedCornerShape(4.dp),
+                color = Color(0xEB12141A)
             ) {
-                Text("Background Music", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Switch(checked = profile.musicEnabled, onCheckedChange = { onToggleMusic() })
+                Column(
+                    modifier = Modifier
+                        .padding(14.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Game Menu",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("modal_close_button")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Resume Game", tint = Color.White)
+                        }
+                    }
+
+                    // 12 Minetest Options in Clean 2-Column Grid with White Icons
+                    for (rowIdx in menuItems.indices step 2) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PauseOptionButton(
+                                entry = menuItems[rowIdx],
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (rowIdx + 1 < menuItems.size) {
+                                PauseOptionButton(
+                                    entry = menuItems[rowIdx + 1],
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.14f))
+                    )
+
+                    // Mode / Music / SFX compact row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onToggleGameMode,
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            shape = RoundedCornerShape(3.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = "MODE: ${if (profile.gameMode == GameMode.CREATIVE.name) "CREATIVE" else "SURVIVAL"}",
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onToggleMusic,
+                            modifier = Modifier.weight(0.75f).height(42.dp),
+                            shape = RoundedCornerShape(3.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = "MUSIC: ${if (profile.musicEnabled) "ON" else "OFF"}",
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onToggleSfx,
+                            modifier = Modifier.weight(0.7f).height(42.dp),
+                            shape = RoundedCornerShape(3.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = "SFX: ${if (profile.sfxEnabled) "ON" else "OFF"}",
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .minimumInteractiveComponentSize(),
+                        shape = RoundedCornerShape(3.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White.copy(alpha = 0.18f),
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("RESUME GAME", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Sound Effects", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Switch(checked = profile.sfxEnabled, onCheckedChange = { onToggleSfx() })
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Third-Person Camera", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Switch(checked = profile.thirdPersonCamera, onCheckedChange = { onToggleCamera() })
-            }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth().height(50.dp).minimumInteractiveComponentSize(),
-                colors = ButtonDefaults.buttonColors(containerColor = CosmoCyan, contentColor = SpaceVoid)
-            ) {
-                Text("RESUME GAME", fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = onSaveAndExit,
-                modifier = Modifier.fillMaxWidth().height(50.dp).minimumInteractiveComponentSize()
-            ) {
-                Text("SAVE & RETURN TO MENU", color = TextPrimary)
-            }
+        }
+    }
+}
+
+private data class PauseMenuEntry(
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val badge: String?,
+    val active: Boolean,
+    val testTag: String,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun PauseOptionButton(
+    entry: PauseMenuEntry,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (entry.active) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.45f))
+            .border(
+                width = 1.dp,
+                color = if (entry.active) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                shape = RoundedCornerShape(3.dp)
+            )
+            .clickable(onClick = entry.onClick)
+            .testTag(entry.testTag)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = entry.icon,
+                contentDescription = entry.label,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = entry.label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (entry.badge != null) {
+            Text(
+                text = entry.badge,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (entry.active) Color.Black else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .background(
+                        color = if (entry.active) Color.White else Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(2.dp)
+                    )
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            )
         }
     }
 }

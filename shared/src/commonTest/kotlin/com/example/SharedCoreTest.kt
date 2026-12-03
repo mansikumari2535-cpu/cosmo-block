@@ -97,4 +97,205 @@ class SharedCoreTest {
             }
         }
     }
+
+    @Test
+    fun testDistinctTexturesItemIconsAndSimulationToggles() {
+        val atlas = VoxelTextureAtlas.buildAtlasArgbPixels()
+        fun tilePixels(tileId: Int): List<Int> {
+            val col = tileId % VoxelTextureAtlas.TILES_PER_ROW
+            val row = tileId / VoxelTextureAtlas.TILES_PER_ROW
+            val out = ArrayList<Int>(256)
+            for (y in 0 until VoxelTextureAtlas.TILE_SIZE) {
+                val base = (row * VoxelTextureAtlas.TILE_SIZE + y) * VoxelTextureAtlas.ATLAS_WIDTH + col * VoxelTextureAtlas.TILE_SIZE
+                for (x in 0 until VoxelTextureAtlas.TILE_SIZE) out.add(atlas[base + x])
+            }
+            return out
+        }
+
+        // Different blocks must never share identical textures
+        assertNotEquals(
+            tilePixels(VoxelTextureAtlas.getTileId(BlockType.FURNACE, VoxelTextureAtlas.BlockFace.NORTH)),
+            tilePixels(VoxelTextureAtlas.getTileId(BlockType.GLASS, VoxelTextureAtlas.BlockFace.NORTH))
+        )
+        assertNotEquals(
+            tilePixels(VoxelTextureAtlas.getTileId(BlockType.BRICKS, VoxelTextureAtlas.BlockFace.NORTH)),
+            tilePixels(VoxelTextureAtlas.getTileId(BlockType.COBBLESTONE, VoxelTextureAtlas.BlockFace.NORTH))
+        )
+        assertNotEquals(
+            tilePixels(VoxelTextureAtlas.getTileId(BlockType.WOOL_WHITE, VoxelTextureAtlas.BlockFace.NORTH)),
+            tilePixels(VoxelTextureAtlas.getTileId(BlockType.OAK_PLANKS, VoxelTextureAtlas.BlockFace.NORTH))
+        )
+        assertNotEquals(
+            VoxelTextureAtlas.getTileId(BlockType.GRASS, VoxelTextureAtlas.BlockFace.TOP),
+            VoxelTextureAtlas.getTileId(BlockType.GRASS, VoxelTextureAtlas.BlockFace.NORTH)
+        )
+
+        // Item icons must be distinct pixel sprites
+        val stickPx = com.example.ui.ItemIconPixels.paintItemIconPixels("STICK").toList()
+        val pickPx = com.example.ui.ItemIconPixels.paintItemIconPixels("tool_wood_pick").toList()
+        val planksPx = com.example.ui.ItemIconPixels.paintItemIconPixels("OAK_PLANKS").toList()
+        val applePx = com.example.ui.ItemIconPixels.paintItemIconPixels("APPLE").toList()
+        assertNotEquals(stickPx, pickPx)
+        assertNotEquals(stickPx, planksPx)
+        assertNotEquals(pickPx, applePx)
+        assertTrue(stickPx.any { it != 0 })
+        assertTrue(applePx.any { it != 0 })
+
+        // Fast, noclip, interact range, and minimap sampling
+        val earth = PlanetWorld(GameCatalog.getPlanet("earth"), 1337L)
+        val noCallbacks = object : com.example.engine.SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+        }
+        val sim = GameSimulation(earth, com.example.audio.NoOpAudioSink, noCallbacks)
+        assertEquals(5.5f, sim.interactRange)
+        assertTrue(sim.toggleFastMode())
+        assertTrue(sim.toggleNoclipMode())
+        assertEquals(10.0f, sim.cycleInteractRange())
+        assertEquals(16.0f, sim.cycleInteractRange())
+        assertEquals(5.5f, sim.cycleInteractRange())
+        val mapColors = sim.sampleMinimapColors(17)
+        assertEquals(17 * 17, mapColors.size)
+        assertTrue(mapColors.any { it != 0 })
+    }
+
+    @Test
+    fun testCombatCatalogIconsBlasterReloadThrowablesAndNpcReactions() {
+        // 1. All 5 required inventory categories + distinct 16x16 pixel icons
+        val cats = com.example.data.GameCatalog.items.map { it.category }.toSet()
+        assertTrue(com.example.data.ItemCategory.WEAPON in cats)
+        assertTrue(com.example.data.ItemCategory.THROWABLE in cats)
+        assertTrue(com.example.data.ItemCategory.TOOL in cats)
+        assertTrue(com.example.data.ItemCategory.BLOCK in cats)
+        assertTrue(com.example.data.ItemCategory.SPECIAL in cats)
+
+        val combatIds = listOf(
+            "weapon_plasma_blaster", "weapon_foam_mallet",
+            "throw_fizz_bottle", "throw_smooth_stone",
+            "PLASMA_CELL", "MED_SPRAY"
+        )
+        val iconPixels = combatIds.map { com.example.ui.ItemIconPixels.paintItemIconPixels(it).toList() }
+        assertEquals(combatIds.size, iconPixels.toSet().size)
+        assertTrue(iconPixels.all { px -> px.any { it != 0 } })
+
+        // 2. Blaster fire decrements clip ammo & reload refills from reserve via onConsumeItem
+        val earth = PlanetWorld(GameCatalog.getPlanet("earth"), 2026L)
+        var consumedAmmo = 0
+        var consumedSelected = 0
+        var profile = com.example.data.CommanderProfile(accountId = 1L, commanderName = "Tester")
+        val callbacks = object : com.example.engine.SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+            override fun onConsumeItem(itemId: String, qty: Int): Boolean {
+                if (profile.countItem(itemId) < qty) return false
+                profile = profile.consumeItem(itemId, qty)
+                consumedAmmo += qty
+                return true
+            }
+            override fun onConsumeSelectedSlot(qty: Int) {
+                consumedSelected += qty
+            }
+        }
+        val sim = GameSimulation(earth, com.example.audio.NoOpAudioSink, callbacks)
+        sim.flyMode = true
+        sim.profile = profile
+        fun equipTestItem(id: String) {
+            val def = GameCatalog.getItem(id)!!
+            sim.heldItemId = def.id
+            sim.heldItemCategory = def.category
+            sim.selectedBlock = def.blockType
+            sim.equippedToolType = def.toolType
+            sim.attackDamage = def.attackDamage
+        }
+
+        equipTestItem("weapon_plasma_blaster")
+        val initialSnap = sim.step(0.05f)
+        assertTrue(initialSnap.isHeldBlaster)
+        assertEquals(8, initialSnap.heldClipAmmo)
+        assertEquals(24, initialSnap.reserveAmmoCount)
+
+        sim.triggerPrimaryAction()
+        assertEquals(7, sim.getClipAmmo("weapon_plasma_blaster"))
+        assertTrue(sim.projectiles.any { it.fromPlayer })
+
+        assertTrue(sim.reloadWeapon())
+        repeat(30) { sim.step(0.05f) }
+        sim.profile = profile
+        assertEquals(8, sim.getClipAmmo("weapon_plasma_blaster"))
+        assertEquals(1, consumedAmmo)
+        assertEquals(23L, profile.countItem("PLASMA_CELL"))
+
+        // 3. Throwables: curved flight + bottle rotation + bounce + shatter + stone settles intact
+        sim.enemies.clear()
+        val npc = com.example.engine.EnemyEntity(
+            x = sim.playerX,
+            y = sim.playerY,
+            z = sim.playerZ - 1.5f,
+            kind = MobKind.ZOMBIE,
+            hp = 40,
+            maxHp = 40
+        )
+        sim.enemies.add(npc)
+        sim.yaw = 0f
+        sim.pitch = 0.05f
+
+        equipTestItem("throw_fizz_bottle")
+        assertTrue(sim.triggerThrowHeldItem())
+        assertEquals(1, consumedSelected)
+        val bottle = sim.throwables.firstOrNull { it.itemId == "throw_fizz_bottle" }
+        assertTrue(bottle != null && bottle.spinX != 0f && bottle.isBottle && bottle.breaksOnSettle)
+
+        val initialRotX = bottle.rotX
+        sim.step(0.05f)
+        assertTrue(bottle.rotX != initialRotX || bottle.x != sim.playerX)
+
+        // Step long enough for impact/shatter and NPC reaction recovery
+        repeat(80) { sim.step(0.05f) }
+        assertTrue(sim.throwables.none { it.itemId == "throw_fizz_bottle" })
+        assertEquals(com.example.engine.NpcReactionState.NORMAL, npc.reactionState)
+
+        // Direct hit reaction & knockback + eventual recovery
+        val dummy = com.example.engine.EnemyEntity(
+            x = sim.playerX,
+            y = sim.playerY,
+            z = sim.playerZ - 1.2f,
+            kind = MobKind.SPIDER,
+            hp = 40,
+            maxHp = 40
+        )
+        sim.enemies.clear()
+        sim.enemies.add(dummy)
+        equipTestItem("weapon_foam_mallet")
+        repeat(20) { sim.step(0.05f) } // Ensure attackCooldownTimer reaches 0
+        sim.yaw = 0f
+        sim.pitch = 0f
+        dummy.x = sim.playerX
+        dummy.y = sim.playerY
+        dummy.z = sim.playerZ - 1.2f
+        sim.triggerPrimaryAction()
+        assertTrue(dummy.hp < 40)
+        assertTrue(dummy.reactionState != com.example.engine.NpcReactionState.NORMAL)
+        assertTrue(dummy.vx != 0f || dummy.vz != 0f || dummy.vy > 0f)
+
+        repeat(70) { sim.step(0.05f) }
+        assertEquals(com.example.engine.NpcReactionState.NORMAL, dummy.reactionState)
+    }
 }

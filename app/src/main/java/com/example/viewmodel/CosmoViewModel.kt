@@ -104,6 +104,18 @@ class CosmoViewModel(
     private val _isLoadingWorld = MutableStateFlow(true)
     val isLoadingWorld: StateFlow<Boolean> = _isLoadingWorld.asStateFlow()
 
+    private val _debugEnabled = MutableStateFlow(false)
+    val debugEnabled: StateFlow<Boolean> = _debugEnabled.asStateFlow()
+
+    private val _minimapEnabled = MutableStateFlow(true)
+    val minimapEnabled: StateFlow<Boolean> = _minimapEnabled.asStateFlow()
+
+    private val _chatLogEnabled = MutableStateFlow(true)
+    val chatLogEnabled: StateFlow<Boolean> = _chatLogEnabled.asStateFlow()
+
+    private val _chatMessages = MutableStateFlow(listOf("[Cosmo] Ready! Type /help for commands."))
+    val chatMessages: StateFlow<List<String>> = _chatMessages.asStateFlow()
+
     @Volatile
     private var launchTargetPlanetId: String? = null
 
@@ -217,6 +229,45 @@ class CosmoViewModel(
                     }
                 }
             }
+
+            override fun onConsumeItem(itemId: String, qty: Int): Boolean {
+                val cur = _profile.value
+                if (cur.gameMode == GameMode.CREATIVE.name) return true
+                if (cur.countItem(itemId) < qty.toLong()) return false
+                val next = cur.consumeItem(itemId, qty)
+                _profile.value = next
+                simulation.profile = next
+                profileDirty = true
+                viewModelScope.launch {
+                    syncHeldItemToSimulation(next, _selectedHotbarIndex.value)
+                }
+                return true
+            }
+
+            override fun onConsumeSelectedSlot(qty: Int) {
+                val cur = _profile.value
+                if (cur.gameMode == GameMode.CREATIVE.name) return
+                val idx = _selectedHotbarIndex.value
+                val next = cur.consumeFromSlot(idx, qty)
+                _profile.value = next
+                simulation.profile = next
+                profileDirty = true
+                viewModelScope.launch {
+                    syncHeldItemToSimulation(next, idx)
+                }
+            }
+
+            override fun onWeaponToast(message: String) {
+                viewModelScope.launch {
+                    showToast(message)
+                }
+            }
+
+            override fun onUseSpecialHeldItem() {
+                viewModelScope.launch {
+                    useSpecialHeldItem()
+                }
+            }
         }
     )
 
@@ -283,8 +334,13 @@ class CosmoViewModel(
         _toastMessage.value = null
     }
 
+    private fun appendChatLog(line: String) {
+        _chatMessages.value = (_chatMessages.value + line).takeLast(18)
+    }
+
     private fun showToast(msg: String) {
         _toastMessage.value = msg
+        appendChatLog(msg)
     }
 
     fun updateHud(snapshot: HudSnapshot) {
@@ -353,6 +409,7 @@ class CosmoViewModel(
     }
 
     private fun syncHeldItemToSimulation(p: CommanderProfile, slotIdx: Int) {
+        simulation.profile = p
         val slot = p.hotbarSlot(slotIdx)
         val item = if (slot.isEmpty) null else GameCatalog.getItem(slot.itemId)
         val pickSpeedMult = 1f + p.pickaxeUpgradeLevel.coerceIn(0, CommanderProfile.MAX_UPGRADE_LEVEL) * 0.25f
@@ -377,12 +434,12 @@ class CosmoViewModel(
         simulation.heldItemColor = item.colorArgb
         simulation.selectedBlock = item.blockType
 
-        if (item.category == ItemCategory.TOOL || item.category == ItemCategory.WEAPON) {
+        if (item.category == ItemCategory.TOOL || item.category == ItemCategory.WEAPON || item.category == ItemCategory.THROWABLE) {
             simulation.equippedToolType = item.toolType
             simulation.equippedToolTier = item.toolTier
             simulation.miningPower = item.miningPower * pickSpeedMult
             simulation.attackDamage = item.attackDamage + weaponDmgBonus
-            if (p.equippedToolId != item.id) {
+            if (item.category != ItemCategory.THROWABLE && p.equippedToolId != item.id) {
                 _profile.value = p.copy(equippedToolId = item.id)
                 profileDirty = true
             }
@@ -441,8 +498,20 @@ class CosmoViewModel(
         val next = p.consumeFromSlot(slotIdx, dropAmt)
         _profile.value = next
         syncHeldItemToSimulation(next, _selectedHotbarIndex.value)
+        val itemName = GameCatalog.getItem(src.itemId)?.name ?: src.itemId
+        showToast(if (wholeStack) "Dropped $itemName ×$dropAmt" else "Dropped $itemName")
         profileDirty = true
         saveProfileNow()
+    }
+
+    fun dropSelectedHotbarItem(wholeStack: Boolean = false) {
+        val slotIdx = _selectedHotbarIndex.value
+        val src = _profile.value.slots.getOrNull(slotIdx)
+        if (src == null || src.isEmpty) {
+            showToast("Nothing selected to drop!")
+            return
+        }
+        discardFromSlot(slotIdx, wholeStack)
     }
 
     fun giveCreativeItem(itemId: String, amount: Int = 64) {
@@ -863,6 +932,35 @@ class CosmoViewModel(
         profileDirty = true
     }
 
+    fun reloadWeapon() {
+        simulation.reloadWeapon()
+    }
+
+    fun triggerThrow() {
+        simulation.triggerThrowHeldItem()
+    }
+
+    fun useSpecialHeldItem() {
+        val p = _profile.value
+        val slotIdx = _selectedHotbarIndex.value
+        val slot = p.hotbarSlot(slotIdx)
+        if (slot.isEmpty || slot.itemId != "MED_SPRAY") return
+        val maxHp = p.effectiveMaxHealth()
+        val newHealth = (p.health + 10L).coerceIn(1L, maxHp)
+        val newHunger = (p.hunger + 4L).coerceIn(0L, 20L)
+        var next = if (p.gameMode == GameMode.CREATIVE.name) p else p.consumeFromSlot(slotIdx, 1)
+        next = next.copy(health = newHealth, maxHealth = maxHp, hunger = newHunger)
+        _profile.value = next
+        simulation.profile = next
+        simulation.hunger = newHunger.toInt()
+        simulation.maxHealth = maxHp.toInt().coerceIn(20, 40)
+        simulation.health = newHealth.toInt()
+        syncHeldItemToSimulation(next, slotIdx)
+        audio.playCraft()
+        showToast("Insta-Heal Spray: +10 HP & +4 Hunger!")
+        profileDirty = true
+    }
+
     fun depositSlotToChest(invSlotIdx: Int) {
         val p = _profile.value
         val src = p.slots.getOrNull(invSlotIdx) ?: return
@@ -1010,17 +1108,86 @@ class CosmoViewModel(
         val next = !simulation.thirdPersonCamera
         simulation.thirdPersonCamera = next
         _profile.value = _profile.value.copy(thirdPersonCamera = next)
+        showToast(if (next) "Camera: 3rd Person" else "Camera: 1st Person")
         profileDirty = true
     }
 
     fun toggleFlyMode() {
-        val p = _profile.value
-        val suitTier = GameCatalog.getItem(p.equippedSuitId)?.suitTier ?: 0
-        if (p.gameMode != GameMode.CREATIVE.name && suitTier < 2) {
-            showToast("Flight unlocks with Nether Exo-Suit (Tier 2) or Creative Mode!")
-            return
-        }
         simulation.flyMode = !simulation.flyMode
+        showToast("Flight: ${if (simulation.flyMode) "ON" else "OFF"}")
+    }
+
+    fun toggleFastMode() {
+        val next = simulation.toggleFastMode()
+        showToast("Fast move: ${if (next) "ON" else "OFF"}")
+    }
+
+    fun toggleNoclipMode() {
+        val next = simulation.toggleNoclipMode()
+        showToast("Noclip: ${if (next) "ON" else "OFF"}")
+    }
+
+    fun cycleInteractRange() {
+        val range = simulation.cycleInteractRange()
+        showToast("Interact range: ${range.toInt()}m")
+    }
+
+    fun toggleDebugHud() {
+        val next = !_debugEnabled.value
+        _debugEnabled.value = next
+        showToast("Debug HUD: ${if (next) "ON" else "OFF"}")
+    }
+
+    fun toggleMinimap() {
+        val next = !_minimapEnabled.value
+        _minimapEnabled.value = next
+        showToast("Minimap: ${if (next) "ON" else "OFF"}")
+    }
+
+    fun toggleChatLog() {
+        _chatLogEnabled.value = !_chatLogEnabled.value
+    }
+
+    fun setGameModeToggle() {
+        val nextMode = if (_profile.value.gameMode == GameMode.CREATIVE.name) GameMode.SURVIVAL else GameMode.CREATIVE
+        val updated = _profile.value.copy(gameMode = nextMode.name)
+        _profile.value = updated
+        applyProfileToSimulation(updated)
+        showToast("Mode: ${nextMode.name}")
+        profileDirty = true
+        saveProfileNow()
+    }
+
+    fun sendChatMessageOrCommand(rawInput: String) {
+        val raw = rawInput.trim()
+        if (raw.isEmpty()) return
+        if (raw.startsWith("/")) {
+            val parts = raw.drop(1).trim().split(Regex("\\s+"))
+            when (parts.firstOrNull()?.lowercase()) {
+                "help" -> appendChatLog("Commands: /fly, /fast, /noclip, /range, /time <day|night>, /clear")
+                "fly" -> toggleFlyMode()
+                "fast" -> toggleFastMode()
+                "noclip" -> toggleNoclipMode()
+                "range" -> cycleInteractRange()
+                "time" -> {
+                    when (parts.getOrNull(1)?.lowercase()) {
+                        "day" -> {
+                            simulation.dayTime = 0.25f
+                            showToast("Time set to Day")
+                        }
+                        "night" -> {
+                            simulation.dayTime = 0.75f
+                            showToast("Time set to Night")
+                        }
+                        else -> appendChatLog("Usage: /time day OR /time night")
+                    }
+                }
+                "clear" -> _chatMessages.value = emptyList()
+                else -> appendChatLog("Unknown command '${raw}'. Try /help.")
+            }
+        } else {
+            appendChatLog("<${_profile.value.commanderName}> $raw")
+        }
     }
 
     fun toggleSprint() {
@@ -1126,6 +1293,7 @@ class CosmoViewModel(
     }
 
     private fun applyProfileToSimulation(p: CommanderProfile) {
+        simulation.profile = p
         val suit = GameCatalog.getItem(p.equippedSuitId)
         val maxHp = p.effectiveMaxHealth().toInt().coerceIn(20, 40)
         simulation.gameMode = if (p.gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL

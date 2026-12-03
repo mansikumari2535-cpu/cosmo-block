@@ -57,7 +57,7 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
 
       <div className="pointer-events-none flex flex-col items-end gap-1.5">
         <div
-          className={`rounded-xl border bg-[#0B1126]/82 px-2.5 py-1.5 backdrop-blur-sm ${
+          className={`rounded-sm border bg-[#0B1126]/82 px-2 py-1 sm:px-2.5 sm:py-1.5 backdrop-blur-sm ${
             healthCritical
               ? 'animate-pulse border-rose-500'
               : oxygenCritical
@@ -68,7 +68,7 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
           }`}
         >
           {/* Row 1: Armor & Oxygen */}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:justify-between sm:gap-3">
             {hud.armorPoints > 0 ? (
               <div className="flex items-center gap-0.5" title={`Armor ${hud.armorPoints}`}>
                 {Array.from({ length: hud.armorPoints > 20 ? 15 : 10 }).map((_, i) => {
@@ -78,7 +78,7 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
                   return (
                     <Shield
                       key={i}
-                      className={`h-2.5 w-2.5 ${
+                      className={`h-2 w-2 sm:h-2.5 sm:w-2.5 ${
                         over
                           ? 'fill-cyan-400 text-cyan-400'
                           : filled
@@ -92,7 +92,7 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
                 })}
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 text-[10px] font-bold">
+              <div className="hidden items-center gap-1.5 text-[10px] font-bold sm:flex">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     oxygenCritical ? 'bg-rose-500' : hud.oxygenDraining ? 'bg-amber-400' : 'bg-emerald-400'
@@ -113,7 +113,7 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
                 O₂ {o2Percent}%
               </span>
               <Wind className={`h-3 w-3 ${oxygenCritical ? 'text-rose-400' : 'text-cyan-300'}`} />
-              <div className="flex items-center gap-0.5">
+              <div className="hidden items-center gap-0.5 sm:flex">
                 {Array.from({ length: 10 }).map((_, idx) => {
                   const rev = 9 - idx;
                   const thresh = (rev + 1) * 2;
@@ -139,9 +139,9 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
           </div>
 
           {/* Row 2: Hearts & Hunger */}
-          <div className="mt-1 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-0.5">
+          <div className="mt-1 flex flex-wrap items-center justify-end gap-2 sm:justify-between sm:gap-3">
+            <div className="flex items-center gap-1">
+              <div className="hidden items-center gap-0.5 sm:flex">
                 {Array.from({ length: heartCount }).map((_, i) => {
                   const thresh = (i + 1) * 2;
                   const filled = hud.health >= thresh;
@@ -165,16 +165,18 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
                   );
                 })}
               </div>
+              <Heart className="h-3 w-3 fill-red-500 text-red-500 sm:hidden" />
               <span className={`text-[10px] font-bold ${healthCritical ? 'text-rose-400' : 'text-slate-100'}`}>
                 {hud.health}/{hud.maxHealth}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
+              <Utensils className="h-3 w-3 text-[#C67C3B] sm:hidden" />
               <span className={`text-[10px] font-bold ${hungerCritical ? 'text-amber-400' : 'text-slate-300'}`}>
                 {hud.hunger}/20
               </span>
-              <div className="flex items-center gap-0.5">
+              <div className="hidden items-center gap-0.5 sm:flex">
                 {Array.from({ length: 10 }).map((_, idx) => {
                   const rev = 9 - idx;
                   const thresh = (rev + 1) * 2;

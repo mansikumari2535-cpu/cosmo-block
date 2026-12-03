@@ -2,24 +2,27 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WebGameSession } from 'cosmo-shared';
 import {
   ArrowDown,
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
-  Backpack,
   Camera,
+  Crosshair,
   Flag,
   Gamepad2,
   Globe,
   Hammer,
+  Heart,
   Moon,
   Pause,
   Pickaxe,
   Plane,
+  RefreshCw,
+  Send,
   Skull,
   Sparkles,
   Sun,
   Sunrise,
+  Swords,
   Utensils,
+  X,
   Zap,
 } from 'lucide-react';
 import { cosmoApi, type WorldDeltaPayload } from '../api/client';
@@ -42,6 +45,12 @@ interface GameViewProps {
   onProfileSync: (next: CommanderProfileApi) => void;
   onExitToMenu: (latestProfile: CommanderProfileApi) => void;
   onLogout: () => void;
+}
+
+interface ChatLogEntry {
+  id: number;
+  text: string;
+  tone: 'sys' | 'chat' | 'warn';
 }
 
 const DEFAULT_HUD: HudSnapshot = {
@@ -71,9 +80,98 @@ const DEFAULT_HUD: HudSnapshot = {
   playerY: 40,
   playerZ: 0,
   flyMode: false,
+  fastMode: false,
+  noclipMode: false,
+  interactRange: 5.5,
+  entityCount: 0,
+  targetBlockLight: 15,
+  worldSeed: 133742,
+  yawDeg: 0,
+  pitchDeg: 0,
   sprintMode: false,
   sneakMode: false,
   thirdPerson: false,
+  heldItemId: '',
+  heldItemName: '',
+  isHeldBlaster: false,
+  isHeldThrowable: false,
+  isHeldSpecialUsable: false,
+  heldClipAmmo: 0,
+  heldClipMax: 0,
+  reserveAmmoCount: 0,
+  isReloading: false,
+  reloadProgress: 0,
+};
+
+const TouchJoystick: React.FC<{
+  onMove: (mx: number, my: number) => void;
+}> = ({ onMove }) => {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const updateStick = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = padRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width * 0.36;
+      const rawDx = clientX - cx;
+      const rawDy = clientY - cy;
+      const dist = Math.hypot(rawDx, rawDy);
+      const scale = dist > maxR && dist > 0.001 ? maxR / dist : 1;
+      const kx = rawDx * scale;
+      const ky = rawDy * scale;
+      setKnobOffset({ x: kx, y: ky });
+      const nx = Math.max(-1, Math.min(1, kx / maxR));
+      const ny = Math.max(-1, Math.min(1, -ky / maxR)); // Up = +1 forward
+      onMove(nx, ny);
+    },
+    [onMove]
+  );
+
+  const resetStick = useCallback(() => {
+    pointerIdRef.current = null;
+    setKnobOffset({ x: 0, y: 0 });
+    onMove(0, 0);
+  }, [onMove]);
+
+  return (
+    <div
+      ref={padRef}
+      role="group"
+      aria-label="Movement Joystick"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        pointerIdRef.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateStick(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        e.stopPropagation();
+        updateStick(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        e.stopPropagation();
+        resetStick();
+      }}
+      onPointerCancel={(e) => {
+        if (pointerIdRef.current !== e.pointerId) return;
+        resetStick();
+      }}
+      className="fixed bottom-[3.75rem] left-3 z-30 flex h-24 w-24 sm:bottom-20 sm:left-4 sm:h-28 sm:w-28 touch-none select-none items-center justify-center rounded-full border-2 border-white/35 bg-black/45 shadow-lg backdrop-blur-[1px]"
+    >
+      <div className="pointer-events-none h-14 w-14 rounded-full border border-white/15 bg-white/5" />
+      <div
+        className="pointer-events-none absolute h-10 w-10 sm:h-11 sm:w-11 rounded-full border-2 border-white/80 bg-white/30 shadow-md"
+        style={{ transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)` }}
+      />
+    </div>
+  );
 };
 
 export const GameView: React.FC<GameViewProps> = ({
@@ -85,12 +183,14 @@ export const GameView: React.FC<GameViewProps> = ({
 }) => {
   const catalog = useMemo(() => getSharedCatalog(), []);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<WebAudioEngine | null>(null);
   const sessionRef = useRef<WebGameSession | null>(null);
   const rendererRef = useRef<WebGLVoxelRenderer | null>(null);
 
   const [profile, setProfile] = useState<CommanderProfileApi>(initialProfile);
   const [hud, setHud] = useState<HudSnapshot>(DEFAULT_HUD);
+  const [fps, setFps] = useState<number>(60);
   const [selectedHotbar, setSelectedHotbar] = useState<number>(initialProfile.selectedHotbarIndex ?? 0);
   const [activeModal, setActiveModal] = useState<ActiveModalType>('NONE');
   const [toast, setToast] = useState<string | null>(null);
@@ -98,21 +198,42 @@ export const GameView: React.FC<GameViewProps> = ({
   const [touchOverlay, setTouchOverlay] = useState<boolean>(() =>
     typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
   );
+  const [debugEnabled, setDebugEnabled] = useState<boolean>(false);
+  const [minimapEnabled, setMinimapEnabled] = useState<boolean>(true);
+  const [chatLogEnabled, setChatLogEnabled] = useState<boolean>(true);
+  const [chatOpen, setChatOpen] = useState<boolean>(false);
+  const [chatInput, setChatInput] = useState<string>('');
+  const [chatLog, setChatLog] = useState<ChatLogEntry[]>([
+    { id: 1, text: '[Cosmo] Ready! Type /help for commands.', tone: 'sys' },
+  ]);
+  const chatIdRef = useRef<number>(2);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [warpingPlanetName, setWarpingPlanetName] = useState<string | null>(null);
   const [saveWarning, setSaveWarning] = useState<string | null>(null);
 
   const activeModalRef = useRef<ActiveModalType>('NONE');
   activeModalRef.current = activeModal;
+  const chatOpenRef = useRef<boolean>(false);
+  chatOpenRef.current = chatOpen;
+  const hudRef = useRef<HudSnapshot>(DEFAULT_HUD);
+  hudRef.current = hud;
   const toastTimerRef = useRef<number | null>(null);
   const latestProfileRef = useRef<CommanderProfileApi>(initialProfile);
   latestProfileRef.current = profile;
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
+  const appendChatLog = useCallback((text: string, tone: ChatLogEntry['tone'] = 'sys') => {
+    setChatLog((prev) => [...prev.slice(-14), { id: chatIdRef.current++, text, tone }]);
   }, []);
+
+  const showToast = useCallback(
+    (msg: string) => {
+      setToast(msg);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+      appendChatLog(msg, 'sys');
+    },
+    [appendChatLog]
+  );
 
   const flushCloudSave = useCallback(async () => {
     const session = sessionRef.current;
@@ -141,23 +262,21 @@ export const GameView: React.FC<GameViewProps> = ({
       session.clearDirtyFlags();
       setSaveWarning(null);
     } catch {
-      // Keep dirty flags intact so the next sync retries automatically
       setSaveWarning('Cloud save pending — retrying sync');
     }
   }, []);
 
-  // Release pointer lock whenever any modal opens
   useEffect(() => {
-    if (activeModal !== 'NONE' && document.pointerLockElement) {
+    if ((activeModal !== 'NONE' || chatOpen) && document.pointerLockElement) {
       document.exitPointerLock?.();
     }
-    if (activeModal !== 'NONE' && sessionRef.current) {
+    if ((activeModal !== 'NONE' || chatOpen) && sessionRef.current) {
       sessionRef.current.setMoveInput(0, 0);
       sessionRef.current.setMiningHeld(false);
       sessionRef.current.setJumpPressed(false);
       sessionRef.current.setFlyDownPressed(false);
     }
-  }, [activeModal]);
+  }, [activeModal, chatOpen]);
 
   // Initialize Kotlin/JS WebGameSession + WebGL Renderer + Audio + Frame Loop
   useEffect(() => {
@@ -267,10 +386,18 @@ export const GameView: React.FC<GameViewProps> = ({
     let rafId = 0;
     let lastMs = performance.now();
     let lastHudSyncMs = 0;
+    let fpsFrames = 0;
+    let fpsLastSample = performance.now();
 
     const frame = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
       lastMs = now;
+      fpsFrames += 1;
+      if (now - fpsLastSample >= 500) {
+        setFps(Math.max(1, Math.round((fpsFrames * 1000) / (now - fpsLastSample))));
+        fpsFrames = 0;
+        fpsLastSample = now;
+      }
       if (canvas && renderer && sessionRef.current) {
         const paused = activeModalRef.current !== 'NONE';
         const effectiveDt = paused ? 0.0001 : dt;
@@ -313,6 +440,44 @@ export const GameView: React.FC<GameViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Minimap live canvas draw
+  useEffect(() => {
+    if (!minimapEnabled || activeModal !== 'NONE') return;
+    const interval = window.setInterval(() => {
+      const mc = minimapCanvasRef.current;
+      const s = sessionRef.current;
+      if (!mc || !s) return;
+      const ctx = mc.getContext('2d');
+      if (!ctx) return;
+
+      const gridSize = 33;
+      const rgba = s.getMinimapRgba(gridSize);
+      const imgData = ctx.createImageData(gridSize, gridSize);
+      const data = imgData.data;
+      for (let i = 0; i < data.length && i < rgba.length; i++) {
+        data[i] = rgba[i] & 0xff;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      // Draw enemies
+      try {
+        const markers = JSON.parse(s.getMinimapMarkersJson()) as Array<{ dx: number; dz: number }>;
+        const half = gridSize / 2;
+        ctx.fillStyle = '#ff4b5c';
+        for (const m of markers) {
+          const px = Math.round(half + m.dx);
+          const pz = Math.round(half + m.dz);
+          if (px >= 1 && px < gridSize - 1 && pz >= 1 && pz < gridSize - 1) {
+            ctx.fillRect(px, pz, 2, 2);
+          }
+        }
+      } catch {
+        // Ignore transient parse errors
+      }
+    }, 240);
+    return () => window.clearInterval(interval);
+  }, [minimapEnabled, activeModal]);
+
   // Desktop Keyboard + Pointer Lock + Wheel controls
   useEffect(() => {
     const keysDown = new Set<string>();
@@ -321,7 +486,7 @@ export const GameView: React.FC<GameViewProps> = ({
 
     const updateMoveVector = () => {
       const s = sessionRef.current;
-      if (!s || activeModalRef.current !== 'NONE') return;
+      if (!s || activeModalRef.current !== 'NONE' || chatOpenRef.current) return;
       let mx = 0;
       let my = 0;
       if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) my += 1;
@@ -332,11 +497,19 @@ export const GameView: React.FC<GameViewProps> = ({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      // Do not intercept typing in modal inputs
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if (e.code === 'Escape' && chatOpenRef.current) {
+          setChatOpen(false);
+        }
+        return;
+      }
 
       if (e.code === 'Escape') {
+        if (chatOpenRef.current) {
+          setChatOpen(false);
+          return;
+        }
         if (activeModalRef.current !== 'NONE') {
           setActiveModal('NONE');
         } else {
@@ -351,7 +524,19 @@ export const GameView: React.FC<GameViewProps> = ({
         return;
       }
 
-      if (activeModalRef.current !== 'NONE') return;
+      if (e.code === 'F3' || e.code === 'Backquote') {
+        e.preventDefault();
+        setDebugEnabled((v) => !v);
+        return;
+      }
+
+      if (e.code === 'KeyT' && activeModalRef.current === 'NONE') {
+        e.preventDefault();
+        setChatOpen(true);
+        return;
+      }
+
+      if (activeModalRef.current !== 'NONE' || chatOpenRef.current) return;
 
       const s = sessionRef.current;
       if (!s) return;
@@ -374,11 +559,21 @@ export const GameView: React.FC<GameViewProps> = ({
           s.setFlyDownPressed(true);
         } else if (e.code === 'KeyE') {
           s.triggerSecondaryAction();
+        } else if (e.code === 'KeyX') {
+          s.triggerThrow();
         } else if (e.code === 'KeyQ') {
           s.eatHeldItem();
         } else if (e.code === 'KeyF') {
           s.toggleFlyMode();
-        } else if (e.code === 'KeyR' || e.code === 'ControlLeft') {
+        } else if (e.code === 'KeyG') {
+          s.dropSelectedHotbar(false);
+        } else if (e.code === 'KeyR') {
+          if (hudRef.current.isHeldBlaster) {
+            s.reloadWeapon();
+          } else {
+            s.toggleSprint();
+          }
+        } else if (e.code === 'ControlLeft') {
           s.toggleSprint();
         } else if (e.code === 'KeyV') {
           s.toggleCameraMode();
@@ -441,7 +636,7 @@ export const GameView: React.FC<GameViewProps> = ({
 
   const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     audioRef.current?.unlock();
-    if (activeModal !== 'NONE') return;
+    if (activeModal !== 'NONE' || chatOpen) return;
     const s = sessionRef.current;
     if (!s) return;
 
@@ -457,7 +652,6 @@ export const GameView: React.FC<GameViewProps> = ({
         s.setMiningHeld(true);
       }
     } else {
-      // Request desktop pointer lock; also support drag-look if browser declines pointer lock
       canvasRef.current?.requestPointerLock?.();
       dragRef.current = { active: true, x: e.clientX, y: e.clientY, moved: false };
       if (e.button === 0) {
@@ -467,7 +661,7 @@ export const GameView: React.FC<GameViewProps> = ({
   };
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (activeModal !== 'NONE') return;
+    if (activeModal !== 'NONE' || chatOpen) return;
     const s = sessionRef.current;
     if (!s) return;
     if (document.pointerLockElement === canvasRef.current) {
@@ -503,7 +697,7 @@ export const GameView: React.FC<GameViewProps> = ({
 
   const handleCanvasTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
     audioRef.current?.unlock();
-    if (activeModal !== 'NONE' || touchLookRef.current.id !== null) return;
+    if (activeModal !== 'NONE' || chatOpen || touchLookRef.current.id !== null) return;
     const t = e.changedTouches[0];
     if (!t) return;
     touchLookRef.current = { id: t.identifier, x: t.clientX, y: t.clientY, moved: false };
@@ -528,6 +722,46 @@ export const GameView: React.FC<GameViewProps> = ({
     if (ended) {
       if (s && !touchLookRef.current.moved) s.triggerViewportTap();
       touchLookRef.current.id = null;
+    }
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = chatInput.trim();
+    setChatInput('');
+    setChatOpen(false);
+    if (!raw) return;
+
+    const s = sessionRef.current;
+    if (raw.startsWith('/')) {
+      const parts = raw.slice(1).trim().split(/\s+/);
+      const cmd = (parts[0] || '').toLowerCase();
+      if (cmd === 'help') {
+        appendChatLog('Commands: /fly, /fast, /noclip, /range <5.5|10|16>, /time <day|night>, /clear', 'sys');
+      } else if (cmd === 'fly') {
+        s?.toggleFlyMode();
+      } else if (cmd === 'fast') {
+        s?.toggleFastMode();
+      } else if (cmd === 'noclip') {
+        s?.toggleNoclipMode();
+      } else if (cmd === 'range') {
+        s?.cycleRange();
+      } else if (cmd === 'time') {
+        const arg = (parts[1] || '').toLowerCase();
+        if (arg === 'day') {
+          s?.setTimeOfDay(0.25);
+        } else if (arg === 'night') {
+          s?.setTimeOfDay(0.75);
+        } else {
+          appendChatLog('Usage: /time day OR /time night', 'warn');
+        }
+      } else if (cmd === 'clear') {
+        setChatLog([]);
+      } else {
+        appendChatLog(`Unknown command "/${cmd}". Try /help.`, 'warn');
+      }
+    } else {
+      appendChatLog(`<${profile.commanderName}> ${raw}`, 'chat');
     }
   };
 
@@ -561,6 +795,10 @@ export const GameView: React.FC<GameViewProps> = ({
     await flushCloudSave();
     onLogout();
   };
+
+  const handleJoystickMove = useCallback((mx: number, my: number) => {
+    sessionRef.current?.setMoveInput(mx, my);
+  }, []);
 
   const activePlanet = useMemo(
     () => catalog.planets.find((p) => p.id === profile.activePlanetId) || catalog.planets[0],
@@ -617,7 +855,7 @@ export const GameView: React.FC<GameViewProps> = ({
       <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
         <div className="flex flex-col items-center">
           {hud.targetBlockName && (
-            <span className="mb-1 rounded bg-[#050816]/75 px-2 py-0.5 text-[11px] font-semibold text-white">
+            <span className="mb-1 rounded-sm bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white">
               {hud.targetBlockName}
             </span>
           )}
@@ -626,9 +864,9 @@ export const GameView: React.FC<GameViewProps> = ({
             <span className="absolute top-1/2 left-0 h-0.5 w-4 -translate-y-1/2 bg-white/90" />
           </div>
           {hud.miningProgress > 0.02 && (
-            <div className="mt-1.5 h-1.5 w-16 overflow-hidden rounded-full bg-[#050816]/80">
+            <div className="mt-1.5 h-1.5 w-16 overflow-hidden rounded-full bg-black/75">
               <div
-                className="h-full bg-emerald-400 transition-all duration-75"
+                className="h-full bg-white transition-all duration-75"
                 style={{ width: `${Math.min(100, Math.round(hud.miningProgress * 100))}%` }}
               />
             </div>
@@ -637,86 +875,160 @@ export const GameView: React.FC<GameViewProps> = ({
       </div>
 
       {/* Top HUD Bar */}
-      <div className="pointer-events-none fixed top-2.5 right-3 left-3 z-30 flex items-start justify-between gap-2">
-        {/* Top-Left: Planet / Biome / Time / Coords */}
-        <div className="pointer-events-auto flex flex-col gap-1.5">
-          <div className="rounded-xl border border-[#24325C] bg-[#0B1126]/80 px-3 py-2 backdrop-blur-sm">
-            <div className="flex items-center gap-2">
-              {hud.isNight ? (
-                <Moon className="h-3.5 w-3.5 text-violet-300" />
-              ) : dayPhase === 'Dawn' || dayPhase === 'Dusk' ? (
-                <Sunrise className="h-3.5 w-3.5 text-amber-300" />
-              ) : (
-                <Sun className="h-3.5 w-3.5 text-amber-400" />
-              )}
-              <span className="text-xs font-extrabold tracking-wide" style={{ color: activePlanet.themeHex }}>
-                {activePlanet.name.toUpperCase()}
-              </span>
-              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
-                {dayPhase}
-              </span>
-            </div>
-            <p className="mt-0.5 text-[10px] text-slate-300">
-              {hud.biomeName} • XYZ {Math.floor(hud.playerX)}, {Math.floor(hud.playerY)}, {Math.floor(hud.playerZ)}
-            </p>
-            {hud.hazardActive && (
-              <p className="mt-0.5 text-[10px] font-bold text-rose-400">
-                ⚠ HAZARD: {activePlanet.hazardLabel}
+      <div className="pointer-events-none fixed top-2 right-2 left-2 z-30 flex items-start justify-between gap-2 sm:top-2.5 sm:right-3 sm:left-3">
+        {/* Top-Left: Debug Telemetry, Planet Info & Chat Log */}
+        <div className="pointer-events-auto flex max-w-[46vw] flex-col gap-1 sm:max-w-sm">
+          {debugEnabled ? (
+            <div className="rounded-sm border border-white/25 bg-black/75 px-2.5 py-1.5 font-mono text-[10px] leading-snug text-slate-100">
+              <p className="font-bold text-white">
+                Cosmo Block • {fps} FPS • {activePlanet.name} ({dayPhase})
               </p>
-            )}
-          </div>
+              <p>
+                Pos: ({hud.playerX.toFixed(1)}, {hud.playerY.toFixed(1)}, {hud.playerZ.toFixed(1)}) | Yaw{' '}
+                {Math.round(hud.yawDeg ?? 0)}° Pitch {Math.round(hud.pitchDeg ?? 0)}°
+              </p>
+              <p>
+                Biome: {hud.biomeName} | Node: {hud.targetBlockName || 'Air'} (L:{hud.targetBlockLight ?? 15})
+              </p>
+              <p>
+                Entities: {hud.entityCount ?? 0} | Seed: {hud.worldSeed ?? 133742}
+              </p>
+              <p className="text-emerald-300">
+                Fly:{hud.flyMode ? 'ON' : 'OFF'} Fast:{hud.fastMode ? 'ON' : 'OFF'} Noclip:
+                {hud.noclipMode ? 'ON' : 'OFF'} Range:{(hud.interactRange ?? 5.5).toFixed(1)}m
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-sm border border-white/15 bg-black/55 px-2.5 py-1.5 backdrop-blur-[1px]">
+              <div className="flex items-center gap-1.5">
+                {hud.isNight ? (
+                  <Moon className="h-3.5 w-3.5 text-violet-300" />
+                ) : dayPhase === 'Dawn' || dayPhase === 'Dusk' ? (
+                  <Sunrise className="h-3.5 w-3.5 text-amber-300" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                <span className="text-[11px] font-extrabold tracking-wide" style={{ color: activePlanet.themeHex }}>
+                  {activePlanet.name.toUpperCase()}
+                </span>
+                <span className="rounded-sm bg-white/10 px-1 py-0.5 text-[9px] font-bold text-slate-200">
+                  {dayPhase}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[10px] text-slate-200">
+                {hud.biomeName} • {Math.floor(hud.playerX)}, {Math.floor(hud.playerY)}, {Math.floor(hud.playerZ)}
+              </p>
+              {hud.hazardActive && (
+                <p className="mt-0.5 text-[10px] font-bold text-rose-400">
+                  ⚠ {activePlanet.hazardLabel}
+                </p>
+              )}
+            </div>
+          )}
 
           {saveWarning && (
-            <div className="rounded-lg border border-amber-400/50 bg-[#050816]/85 px-2.5 py-1 text-[10px] font-semibold text-amber-300">
+            <div className="rounded-sm border border-amber-400/50 bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
               {saveWarning}
             </div>
           )}
 
-          {!pointerLocked && activeModal === 'NONE' && (
-            <div className="hidden rounded-lg border border-cyan-400/40 bg-[#050816]/85 px-2.5 py-1 text-[10px] font-semibold text-cyan-300 sm:block">
-              Click 3D world for Mouse Look • WASD Move • LMB Mine • RMB/E Place • Esc Pause
+          {!pointerLocked && activeModal === 'NONE' && !touchOverlay && (
+            <div className="hidden rounded-sm border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] text-slate-200 sm:block">
+              Click 3D world to look • WASD Move • T Chat • Tab Inventory • Esc Pause
+            </div>
+          )}
+
+          {/* Minetest Chat Log */}
+          {chatLogEnabled && chatLog.length > 0 && activeModal === 'NONE' && (
+            <div className="pointer-events-none mt-0.5 flex flex-col gap-0.5 rounded-sm bg-black/45 px-2 py-1 text-[10px] leading-tight sm:text-[11px]">
+              {chatLog.slice(-5).map((entry) => (
+                <span
+                  key={entry.id}
+                  className={
+                    entry.tone === 'warn'
+                      ? 'text-amber-300'
+                      : entry.tone === 'chat'
+                      ? 'text-white'
+                      : 'text-slate-200'
+                  }
+                >
+                  {entry.text}
+                </span>
+              ))}
             </div>
           )}
         </div>
 
         {/* Top-Center: Active Boss Bar */}
         {hud.activeBossName && hud.activeBossMaxHp > 0 && (
-          <div className="flex min-w-[210px] max-w-sm flex-col items-center rounded-xl border border-rose-500/60 bg-[#050816]/88 px-3 py-1.5 backdrop-blur-sm">
+          <div className="flex min-w-[180px] max-w-sm flex-col items-center rounded-sm border border-rose-500/70 bg-black/80 px-3 py-1.5">
             <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-300">
               <Skull className="h-3.5 w-3.5 text-rose-400" />
               <span>{hud.activeBossName}</span>
             </div>
-            <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="mt-1 h-2 w-full overflow-hidden bg-slate-800">
               <div
-                className="h-full bg-gradient-to-r from-rose-600 to-fuchsia-500 transition-all duration-150"
+                className="h-full bg-rose-500 transition-all duration-150"
                 style={{ width: `${Math.min(100, Math.max(0, (hud.activeBossHp / hud.activeBossMaxHp) * 100))}%` }}
               />
             </div>
-            <span className="mt-0.5 text-[10px] text-slate-300">
+            <span className="mt-0.5 text-[10px] text-slate-200">
               {hud.activeBossHp} / {hud.activeBossMaxHp} HP
               {hud.bossAbilityBanner ? ` • ${hud.bossAbilityBanner}` : ''}
             </span>
           </div>
         )}
 
-        {/* Top-Right: Vitals + Quick System Buttons */}
+        {/* Top-Right: Vitals + Quick Controls + Minimap */}
         <div className="pointer-events-auto flex flex-col items-end gap-1.5">
           <VitalHud hud={hud} isCreative={isCreative} />
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className="flex flex-wrap justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveModal('CRAFTING_TABLE')}
+              title="3×3 Crafting"
+              className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-amber-300 hover:border-white"
+            >
+              <Hammer className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal('UPGRADE_FORGE')}
+              title="Upgrade Forge & Redstone (U)"
+              className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-amber-400 hover:border-white"
+            >
+              <Zap className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal('PLANETS')}
+              title="Worlds, Bosses & Dimensions (M)"
+              className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-cyan-300 hover:border-white"
+            >
+              <Globe className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal('ENDER_POKEDEX')}
+              title="Ender Poké-Team (1,025)"
+              className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-violet-300 hover:border-white"
+            >
+              <Sparkles className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => sessionRef.current?.toggleCameraMode()}
-              title="Toggle 1st/3rd Person Camera (V)"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126]/85 text-slate-200 hover:border-cyan-400"
+              title="Change Camera (V)"
+              className="hidden h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-white hover:border-white sm:flex"
             >
-              <Camera className="h-4 w-4 text-cyan-400" />
+              <Camera className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => sessionRef.current?.toggleFlyMode()}
-              title="Toggle Flight (F)"
-              className={`flex h-9 w-9 items-center justify-center rounded-xl border bg-[#0B1126]/85 ${
-                hud.flyMode ? 'border-cyan-400 text-cyan-300' : 'border-[#24325C] text-slate-400'
+              title="Toggle Fly (F)"
+              className={`hidden h-8 w-8 items-center justify-center rounded-sm border bg-black/60 sm:flex ${
+                hud.flyMode ? 'border-white text-white' : 'border-white/25 text-slate-400'
               }`}
             >
               <Plane className="h-4 w-4" />
@@ -724,9 +1036,9 @@ export const GameView: React.FC<GameViewProps> = ({
             <button
               type="button"
               onClick={() => setTouchOverlay((v) => !v)}
-              title="Toggle On-Screen Gamepad"
-              className={`flex h-9 w-9 items-center justify-center rounded-xl border bg-[#0B1126]/85 ${
-                touchOverlay ? 'border-violet-400 text-violet-300' : 'border-[#24325C] text-slate-400'
+              title="Toggle Touch Controls"
+              className={`flex h-8 w-8 items-center justify-center rounded-sm border bg-black/60 ${
+                touchOverlay ? 'border-white text-white' : 'border-white/25 text-slate-400'
               }`}
             >
               <Gamepad2 className="h-4 w-4" />
@@ -735,129 +1047,286 @@ export const GameView: React.FC<GameViewProps> = ({
               type="button"
               onClick={() => setActiveModal('MISSIONS')}
               title="Missions & Trophies"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126]/85 text-emerald-400 hover:border-emerald-400"
+              className="hidden h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-emerald-400 hover:border-white sm:flex"
             >
               <Flag className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => setActiveModal('PAUSE')}
-              title="Pause (Esc)"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126]/85 text-white hover:border-cyan-400"
+              title="Pause Menu (Esc)"
+              className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/40 bg-black/70 text-white hover:bg-white/20"
             >
               <Pause className="h-4 w-4" />
             </button>
           </div>
+
+          {/* Minetest Live Terrain Minimap */}
+          {minimapEnabled && activeModal === 'NONE' && (
+            <div className="relative overflow-hidden rounded-sm border-2 border-t-[#0c0d10] border-l-[#0c0d10] border-r-[#555a66] border-b-[#555a66] bg-[#161920]/90 p-0.5 shadow-lg">
+              <canvas
+                ref={minimapCanvasRef}
+                width={33}
+                height={33}
+                className="block h-[76px] w-[76px] sm:h-[96px] sm:w-[96px]"
+                style={{ imageRendering: 'pixelated' }}
+              />
+              {/* Center Player Direction Arrow */}
+              <div
+                className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+                style={{ transform: `translate(-50%, -50%) rotate(${Math.round(hud.yawDeg ?? 0)}deg)` }}
+              >
+                <div className="h-0 w-0 border-r-[4px] border-b-[8px] border-l-[4px] border-r-transparent border-b-white border-l-transparent drop-shadow-[0_1px_1px_#000]" />
+              </div>
+              <span className="pointer-events-none absolute top-0.5 left-1 text-[8px] font-bold text-white/90 drop-shadow-[0_1px_1px_#000]">
+                N
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Toast & Interact Prompts */}
-      <div className="pointer-events-none fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2">
+      {/* Chat Input Bar */}
+      {chatOpen && activeModal === 'NONE' && (
+        <form
+          onSubmit={handleSendChat}
+          className="fixed top-14 right-2 left-2 z-40 mx-auto flex max-w-xl items-center gap-1.5 rounded-sm border border-white/35 bg-black/85 p-1.5 shadow-2xl"
+        >
+          <input
+            type="text"
+            autoFocus
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder="Message or command (/help, /fly, /fast, /noclip, /range, /time day|night)..."
+            className="h-9 flex-1 bg-transparent px-2 text-xs text-white outline-none placeholder:text-slate-400"
+          />
+          <button
+            type="submit"
+            className="flex h-9 items-center gap-1 rounded-sm bg-white/20 px-3 text-xs font-bold text-white hover:bg-white/30"
+          >
+            <Send className="h-3.5 w-3.5" /> Send
+          </button>
+          <button
+            type="button"
+            onClick={() => setChatOpen(false)}
+            className="flex h-9 w-9 items-center justify-center rounded-sm bg-white/10 text-slate-300 hover:text-white"
+            aria-label="Close chat"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </form>
+      )}
+
+      {/* Toast, Ammo HUD, Eat/Throw/Heal & Interact Prompts */}
+      <div className="pointer-events-none fixed bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-20">
         {toast && (
-          <div className="rounded-xl border border-cyan-400/70 bg-[#050816]/90 px-4 py-2 text-xs font-bold text-cyan-300 shadow-lg">
+          <div className="rounded-sm border border-white/30 bg-black/80 px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
             {toast}
           </div>
+        )}
+        {hud.isHeldBlaster && (
+          <div
+            className={`pointer-events-auto flex flex-col items-center rounded-sm border px-3 py-1 text-[11px] font-extrabold shadow-lg ${
+              hud.isReloading
+                ? 'border-amber-400/80 bg-black/85 text-amber-300'
+                : (hud.heldClipAmmo ?? 0) <= 1
+                ? 'border-rose-400/80 bg-black/85 text-rose-300'
+                : 'border-cyan-400/75 bg-black/85 text-cyan-200'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Crosshair className="h-3.5 w-3.5" />
+              <span>
+                {hud.isReloading
+                  ? `RELOADING ${Math.round((hud.reloadProgress ?? 0) * 100)}%`
+                  : `AMMO ${hud.heldClipAmmo ?? 0}/${hud.heldClipMax ?? 0} • ${
+                      isCreative ? '∞' : hud.reserveAmmoCount ?? 0
+                    } RES`}
+              </span>
+              {!hud.isReloading && (
+                <button
+                  type="button"
+                  onClick={() => sessionRef.current?.reloadWeapon()}
+                  className="rounded-sm border border-white/25 bg-white/10 px-1.5 py-0.5 text-[9px] text-white hover:bg-white/20"
+                >
+                  [R]
+                </button>
+              )}
+            </div>
+            {hud.isReloading && (
+              <div className="mt-1 h-1 w-28 overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full bg-amber-400 transition-all duration-75"
+                  style={{ width: `${Math.min(100, Math.round((hud.reloadProgress ?? 0) * 100))}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+        {heldItem?.category === 'FOOD' && (
+          <button
+            type="button"
+            onClick={() => sessionRef.current?.eatHeldItem()}
+            className="pointer-events-auto flex items-center gap-1.5 rounded-sm border border-amber-400/70 bg-black/80 px-3 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+          >
+            <Utensils className="h-3.5 w-3.5" /> Eat {heldItem.name}
+          </button>
+        )}
+        {hud.isHeldSpecialUsable && (
+          <button
+            type="button"
+            onClick={() => sessionRef.current?.useSpecialHeldItem()}
+            className="pointer-events-auto flex items-center gap-1.5 rounded-sm border border-emerald-400/70 bg-black/80 px-3 py-1 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"
+          >
+            <Heart className="h-3.5 w-3.5" /> Use {heldItem?.name || 'Heal Spray'} [E]
+          </button>
         )}
         {interactPrompt && (
           <button
             type="button"
             onClick={() => sessionRef.current?.triggerSecondaryAction()}
-            className="pointer-events-auto rounded-xl border border-amber-400/70 bg-[#0B1126]/90 px-3.5 py-1.5 text-xs font-extrabold text-amber-300 shadow hover:bg-amber-400/15"
+            className="pointer-events-auto rounded-sm border border-amber-400/70 bg-black/85 px-3 py-1 text-xs font-bold text-amber-300 shadow hover:bg-amber-400/20"
           >
             {interactPrompt}
           </button>
         )}
       </div>
 
-      {/* Optional On-Screen Touch / Pointer Controls */}
+      {/* Mobile Touch Controls: Left Analog Joystick + Right Action Cluster (clear of bottom hotbar) */}
       {touchOverlay && activeModal === 'NONE' && (
         <>
-          {/* Left D-Pad */}
-          <div className="fixed bottom-28 left-3 z-30 grid grid-cols-3 gap-1.5 sm:bottom-20 sm:left-4">
-            <div />
-            <button
-              type="button"
-              aria-label="Move Forward"
-              onPointerDown={() => sessionRef.current?.setMoveInput(0, 1)}
-              onPointerUp={() => sessionRef.current?.setMoveInput(0, 0)}
-              onPointerLeave={() => sessionRef.current?.setMoveInput(0, 0)}
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126]/75 text-white active:bg-cyan-500/30"
-            >
-              <ArrowUp className="h-5 w-5" />
-            </button>
-            <div />
-            <button
-              type="button"
-              aria-label="Strafe Left"
-              onPointerDown={() => sessionRef.current?.setMoveInput(-1, 0)}
-              onPointerUp={() => sessionRef.current?.setMoveInput(0, 0)}
-              onPointerLeave={() => sessionRef.current?.setMoveInput(0, 0)}
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126]/75 text-white active:bg-cyan-500/30"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Move Backward"
-              onPointerDown={() => sessionRef.current?.setMoveInput(0, -1)}
-              onPointerUp={() => sessionRef.current?.setMoveInput(0, 0)}
-              onPointerLeave={() => sessionRef.current?.setMoveInput(0, 0)}
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126]/75 text-white active:bg-cyan-500/30"
-            >
-              <ArrowDown className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Strafe Right"
-              onPointerDown={() => sessionRef.current?.setMoveInput(1, 0)}
-              onPointerUp={() => sessionRef.current?.setMoveInput(0, 0)}
-              onPointerLeave={() => sessionRef.current?.setMoveInput(0, 0)}
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#24325C] bg-[#0B1126]/75 text-white active:bg-cyan-500/30"
-            >
-              <ArrowRight className="h-5 w-5" />
-            </button>
-          </div>
+          <TouchJoystick onMove={handleJoystickMove} />
 
-          {/* Right Action Cluster */}
-          <div className="fixed right-3 bottom-28 z-30 flex items-end gap-2 sm:right-4 sm:bottom-20">
-            <button
-              type="button"
-              onPointerDown={() => {
-                sessionRef.current?.triggerPrimaryAction();
-                sessionRef.current?.setMiningHeld(true);
-              }}
-              onPointerUp={() => sessionRef.current?.setMiningHeld(false)}
-              onPointerLeave={() => sessionRef.current?.setMiningHeld(false)}
-              className="flex h-14 w-14 flex-col items-center justify-center rounded-2xl border border-rose-400/60 bg-rose-950/70 text-[10px] font-bold text-rose-200 active:bg-rose-500/40"
-            >
-              <Pickaxe className="h-5 w-5" />
-              MINE
-            </button>
-            <button
-              type="button"
-              onClick={() => sessionRef.current?.triggerSecondaryAction()}
-              className="flex h-14 w-14 flex-col items-center justify-center rounded-2xl border border-cyan-400/60 bg-cyan-950/70 text-[10px] font-bold text-cyan-200 active:bg-cyan-500/40"
-            >
-              <Hammer className="h-5 w-5" />
-              USE
-            </button>
-            <button
-              type="button"
-              onPointerDown={() => sessionRef.current?.setJumpPressed(true)}
-              onPointerUp={() => sessionRef.current?.setJumpPressed(false)}
-              onPointerLeave={() => sessionRef.current?.setJumpPressed(false)}
-              className="flex h-16 w-14 flex-col items-center justify-center rounded-2xl border border-emerald-400/60 bg-emerald-950/70 text-[10px] font-bold text-emerald-200 active:bg-emerald-500/40"
-            >
-              <ArrowUp className="h-5 w-5" />
-              JUMP
-            </button>
+          <div className="fixed right-3 bottom-[3.75rem] z-30 flex flex-col items-end gap-1.5 sm:right-4 sm:bottom-20 sm:gap-2">
+            {/* Contextual Combat / Throwable / Reload Row */}
+            {(hud.isHeldThrowable || hud.isHeldBlaster || hud.isHeldSpecialUsable) && (
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                {hud.isHeldThrowable && (
+                  <button
+                    type="button"
+                    aria-label="Throw Held Item"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sessionRef.current?.triggerThrow();
+                    }}
+                    className="flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 border-amber-300/80 bg-black/65 text-[9px] font-bold text-amber-200 active:bg-amber-500/35"
+                  >
+                    <Send className="h-4 w-4" />
+                    THROW
+                  </button>
+                )}
+                {hud.isHeldBlaster && (
+                  <button
+                    type="button"
+                    aria-label="Reload Weapon"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sessionRef.current?.reloadWeapon();
+                    }}
+                    className={`flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 bg-black/65 text-[9px] font-bold active:bg-cyan-500/35 ${
+                      hud.isReloading
+                        ? 'border-amber-400 text-amber-300'
+                        : 'border-cyan-300/80 text-cyan-200'
+                    }`}
+                  >
+                    <RefreshCw className={`h-4 w-4 ${hud.isReloading ? 'animate-spin' : ''}`} />
+                    RELOAD
+                  </button>
+                )}
+                {hud.isHeldSpecialUsable && (
+                  <button
+                    type="button"
+                    aria-label="Use Heal Spray"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sessionRef.current?.useSpecialHeldItem();
+                    }}
+                    className="flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 border-emerald-300/80 bg-black/65 text-[9px] font-bold text-emerald-200 active:bg-emerald-500/35"
+                  >
+                    <Heart className="h-4 w-4" />
+                    HEAL
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Primary Action Row */}
+            <div className="flex items-end gap-1.5 sm:gap-2">
+              {(hud.flyMode || hud.noclipMode) && (
+                <button
+                  type="button"
+                  aria-label="Fly Down"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    sessionRef.current?.setFlyDownPressed(true);
+                  }}
+                  onPointerUp={() => sessionRef.current?.setFlyDownPressed(false)}
+                  onPointerLeave={() => sessionRef.current?.setFlyDownPressed(false)}
+                  onPointerCancel={() => sessionRef.current?.setFlyDownPressed(false)}
+                  className="flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 border-white/35 bg-black/55 text-[9px] font-bold text-white active:bg-white/25"
+                >
+                  <ArrowDown className="h-4 w-4" />
+                  DOWN
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Fire, Attack or Mine"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  sessionRef.current?.triggerPrimaryAction();
+                  sessionRef.current?.setMiningHeld(true);
+                }}
+                onPointerUp={() => sessionRef.current?.setMiningHeld(false)}
+                onPointerLeave={() => sessionRef.current?.setMiningHeld(false)}
+                onPointerCancel={() => sessionRef.current?.setMiningHeld(false)}
+                className="flex h-12 w-12 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-rose-300/75 bg-black/60 text-[9px] font-bold text-rose-100 active:bg-rose-500/35"
+              >
+                {hud.isHeldBlaster ? (
+                  <Crosshair className="h-4 w-4 sm:h-5 sm:w-5" />
+                ) : heldItem?.category === 'WEAPON' ? (
+                  <Swords className="h-4 w-4 sm:h-5 sm:w-5" />
+                ) : (
+                  <Pickaxe className="h-4 w-4 sm:h-5 sm:w-5" />
+                )}
+                {hud.isHeldBlaster ? 'FIRE' : heldItem?.category === 'WEAPON' ? 'HIT' : 'MINE'}
+              </button>
+              <button
+                type="button"
+                aria-label="Throw, Place or Interact"
+                onClick={() => sessionRef.current?.triggerSecondaryAction()}
+                className="flex h-12 w-12 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-cyan-300/65 bg-black/60 text-[9px] font-bold text-cyan-100 active:bg-cyan-500/35"
+              >
+                {hud.isHeldThrowable ? (
+                  <Send className="h-4 w-4 sm:h-5 sm:w-5 text-amber-300" />
+                ) : (
+                  <Hammer className="h-4 w-4 sm:h-5 sm:w-5" />
+                )}
+                {hud.isHeldThrowable ? 'THROW' : hud.isHeldSpecialUsable ? 'HEAL' : 'USE'}
+              </button>
+              <button
+                type="button"
+                aria-label="Jump or Fly Up"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  sessionRef.current?.setJumpPressed(true);
+                }}
+                onPointerUp={() => sessionRef.current?.setJumpPressed(false)}
+                onPointerLeave={() => sessionRef.current?.setJumpPressed(false)}
+                onPointerCancel={() => sessionRef.current?.setJumpPressed(false)}
+                className="flex h-14 w-12 sm:h-16 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-white/50 bg-black/55 text-[9px] font-bold text-white active:bg-white/30"
+              >
+                <ArrowUp className="h-5 w-5" />
+                {hud.flyMode || hud.noclipMode ? 'UP' : 'JUMP'}
+              </button>
+            </div>
           </div>
         </>
       )}
 
-      {/* Bottom Hotbar & Quick Dock */}
-      <div className="fixed right-2 bottom-2.5 left-2 z-30 flex items-center justify-center gap-1.5">
-        <div className="flex flex-wrap items-center justify-center gap-1 rounded-2xl border border-[#24325C] bg-[#0B1126]/90 p-1.5 shadow-xl backdrop-blur-md">
+      {/* Minetest-Style Bottom Hotbar (9 rectangular bevelled recessed slots + [...] inventory button) */}
+      <div className="fixed right-1 bottom-1.5 left-1 z-30 flex items-center justify-center">
+        <div className="flex items-center gap-0.5 rounded-[2px] border border-[#0c0d10] bg-[#161920]/90 p-1 shadow-xl sm:gap-1 sm:p-1.5">
           {hotbarSlots.map((slot, idx) => {
             const active = selectedHotbar === idx;
             return (
@@ -866,16 +1335,15 @@ export const GameView: React.FC<GameViewProps> = ({
                 type="button"
                 onClick={() => sessionRef.current?.selectHotbar(idx)}
                 title={slot.itemId ? itemById.get(slot.itemId)?.name || slot.itemId : `Slot ${idx + 1}`}
-                className={`relative flex h-11 w-11 items-center justify-center rounded-xl border transition ${
+                className={`relative flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-[2px] border-2 transition-colors ${
                   active
-                    ? 'scale-105 border-2 border-cyan-400 bg-cyan-500/20'
-                    : 'border-[#24325C] bg-[#111A36] hover:border-slate-500'
+                    ? 'border-white bg-[#444c5c] shadow-[inset_0_0_0_1px_#ffffff]'
+                    : 'border-t-[#0c0d10] border-l-[#0c0d10] border-b-[#555a66] border-r-[#555a66] bg-[#242831] hover:bg-[#313643]'
                 }`}
               >
-                <span className="absolute top-0.5 left-1 text-[8px] font-bold text-slate-400">{idx + 1}</span>
-                {slot.itemId && <ItemIcon itemId={slot.itemId} className="h-7 w-7" />}
+                {slot.itemId && <ItemIcon itemId={slot.itemId} className="h-6 w-6 sm:h-8 sm:w-8" />}
                 {slot.count > 1 && (
-                  <span className="absolute right-0.5 bottom-0 rounded bg-black/80 px-1 text-[9px] font-bold text-white">
+                  <span className="pointer-events-none absolute right-0.5 bottom-0 text-[9px] sm:text-[11px] font-bold leading-none text-white drop-shadow-[0_1px_1px_#000]">
                     {slot.count}
                   </span>
                 )}
@@ -883,64 +1351,14 @@ export const GameView: React.FC<GameViewProps> = ({
             );
           })}
 
-          {heldItem?.category === 'FOOD' && (
-            <button
-              type="button"
-              onClick={() => sessionRef.current?.eatHeldItem()}
-              className="flex h-11 items-center gap-1 rounded-xl bg-amber-500/25 px-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/40"
-            >
-              <Utensils className="h-4 w-4" /> EAT
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => setActiveModal('INVENTORY')}
-            title="Inventory & Crafting (Tab)"
-            className="flex h-11 items-center gap-1 rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-2.5 text-xs font-bold text-cyan-300 hover:bg-cyan-500/25"
+            title="Open Inventory (Tab / I)"
+            aria-label="Open Inventory"
+            className="flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-[2px] border-2 border-t-[#555a66] border-l-[#555a66] border-b-[#0c0d10] border-r-[#0c0d10] bg-[#2d323e] text-xs font-extrabold tracking-widest text-white hover:bg-[#3a4152]"
           >
-            <Backpack className="h-4 w-4" />
-            <span className="hidden sm:inline">BAG</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal('CRAFTING_TABLE')}
-            title="3×3 Crafting"
-            className="flex h-11 items-center gap-1 rounded-xl border border-[#24325C] bg-[#111A36] px-2.5 text-xs font-bold text-slate-200 hover:border-cyan-400"
-          >
-            <Hammer className="h-4 w-4 text-amber-300" />
-            <span className="hidden md:inline">CRAFT</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal('UPGRADE_FORGE')}
-            title="Upgrade Forge & Redstone (U)"
-            className="flex h-11 items-center gap-1 rounded-xl border border-[#24325C] bg-[#111A36] px-2.5 text-xs font-bold text-amber-300 hover:border-amber-400"
-          >
-            <Zap className="h-4 w-4" />
-            <span className="hidden md:inline">FORGE</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal('PLANETS')}
-            title="Worlds, Bosses & Verity Warden (M)"
-            className="flex h-11 items-center gap-1 rounded-xl border border-[#24325C] bg-[#111A36] px-2.5 text-xs font-bold text-violet-300 hover:border-violet-400"
-          >
-            <Globe className="h-4 w-4" />
-            <span className="hidden md:inline">WORLDS</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal('ENDER_POKEDEX')}
-            title="Ender Poké-Team (1,025)"
-            className="flex h-11 items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/15 px-2.5 text-xs font-bold text-violet-200 hover:bg-violet-500/30"
-          >
-            <Sparkles className="h-4 w-4" />
-            <span className="hidden lg:inline">POKÉ-TEAM</span>
+            ...
           </button>
         </div>
       </div>
@@ -950,9 +1368,42 @@ export const GameView: React.FC<GameViewProps> = ({
         <GameModals
           modal={activeModal}
           profile={profile}
+          hud={hud}
           session={sessionRef.current}
+          debugEnabled={debugEnabled}
+          minimapEnabled={minimapEnabled}
+          chatLogEnabled={chatLogEnabled}
           onClose={() => setActiveModal('NONE')}
           onOpenModal={(next) => setActiveModal(next)}
+          onOpenChat={() => {
+            setActiveModal('NONE');
+            setChatOpen(true);
+          }}
+          onDropHeld={() => {
+            sessionRef.current?.dropSelectedHotbar(false);
+            setActiveModal('NONE');
+          }}
+          onToggleFly={() => sessionRef.current?.toggleFlyMode()}
+          onToggleFast={() => sessionRef.current?.toggleFastMode()}
+          onToggleNoclip={() => sessionRef.current?.toggleNoclipMode()}
+          onToggleDebug={() => {
+            setDebugEnabled((v) => {
+              const next = !v;
+              appendChatLog(`Debug HUD ${next ? 'ON' : 'OFF'}`, 'sys');
+              return next;
+            });
+          }}
+          onCycleRange={() => sessionRef.current?.cycleRange()}
+          onToggleMinimap={() => {
+            setMinimapEnabled((v) => {
+              const next = !v;
+              appendChatLog(`Minimap ${next ? 'ON' : 'OFF'}`, 'sys');
+              return next;
+            });
+          }}
+          onToggleChatLog={() => {
+            setChatLogEnabled((v) => !v);
+          }}
           onTravelPlanet={(planetId) => void handleTravelPlanet(planetId)}
           onSaveAndMenu={() => void handleSaveAndMenu()}
           onLogout={() => void handleLogoutClick()}

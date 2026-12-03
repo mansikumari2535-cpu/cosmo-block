@@ -54,9 +54,9 @@ class MinecraftMechanicsUnitTest {
         profile = profile.addItem("COBBLESTONE", 70)
         assertEquals(70L, profile.countItem("COBBLESTONE"))
 
-        // Should stack 64 in first free slot (index 6 since 0..5 have starter items) and 6 in index 7
-        assertEquals(InventorySlot("COBBLESTONE", 64), profile.slots[6])
-        assertEquals(InventorySlot("COBBLESTONE", 6), profile.slots[7])
+        // Should stack 64 in first free slot (index 14 since 0..13 have starter items) and 6 in index 15
+        assertEquals(InventorySlot("COBBLESTONE", 64), profile.slots[14])
+        assertEquals(InventorySlot("COBBLESTONE", 6), profile.slots[15])
 
         profile = profile.consumeItem("COBBLESTONE", 10)
         assertEquals(60L, profile.countItem("COBBLESTONE"))
@@ -255,6 +255,10 @@ class MinecraftMechanicsUnitTest {
     @Test
     fun `inventory consolidation merges stacks sorts backpack and preserves hotbar`() {
         var profile = CommanderProfile(accountId = 2L, commanderName = "Alex")
+        // Clear starter backpack items 9..13 so test checks isolated backpack consolidation cleanly
+        for (idx in 9..13) {
+            profile = profile.setSlot(idx, InventorySlot())
+        }
         // Scatter identical resources across distant backpack slots + partial stack in hotbar
         profile = profile.setSlot(10, InventorySlot("COBBLESTONE", 20))
         profile = profile.setSlot(22, InventorySlot("COBBLESTONE", 30))
@@ -279,8 +283,8 @@ class MinecraftMechanicsUnitTest {
         assertEquals(25, split.slots[11].count)
 
         val moved = split.moveSlotToHotbar(10)
-        assertEquals(InventorySlot("COBBLESTONE", 25), moved.slots[6])
-        assertTrue(moved.slots[10].isEmpty)
+        assertEquals(InventorySlot("COBBLESTONE", 25), moved.slots[0])
+        assertEquals(InventorySlot("tool_wood_pick", 1), moved.slots[10])
     }
 
     @Test
@@ -623,5 +627,113 @@ class MinecraftMechanicsUnitTest {
             "Mars enemies must belong to Martian roster",
             sim.enemies.all { it.kind in GameSimulation.enemiesForPlanet("mars") }
         )
+    }
+
+    @Test
+    fun `minetest fast noclip range toggles and minimap radar work accurately`() {
+        val world = PlanetWorld(GameCatalog.getPlanet("earth"), 12345L)
+        val audio = CosmoAudioEngine().apply { setSettings(music = false, sfx = false) }
+        val callbacks = object : SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+        }
+        val sim = GameSimulation(world, audio, callbacks)
+        assertFalse(sim.fastMode)
+        assertFalse(sim.noclipMode)
+        assertEquals(5.5f, sim.interactRange, 0.01f)
+
+        assertTrue(sim.toggleFastMode())
+        assertTrue(sim.toggleNoclipMode())
+        assertEquals(10.0f, sim.cycleInteractRange(), 0.01f)
+        val snap = sim.step(0.05f)
+        assertTrue(snap.fastMode)
+        assertTrue(snap.noclipMode)
+        assertEquals(10.0f, snap.interactRange, 0.01f)
+        assertEquals(12345L, snap.worldSeed)
+        assertEquals(33 * 33, sim.sampleMinimapColors(33).size)
+    }
+
+    @Test
+    fun `gta combat blasters throwable bottles stones and npc reactions function end to end`() {
+        val world = PlanetWorld(GameCatalog.getPlanet("earth"), 9090L)
+        val audio = CosmoAudioEngine().apply { setSettings(music = false, sfx = false) }
+        var profile = CommanderProfile(accountId = 15L, commanderName = "Blaze")
+        var selectedConsumed = 0
+        val callbacks = object : SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+            override fun onConsumeItem(itemId: String, qty: Int): Boolean {
+                if (profile.countItem(itemId) < qty) return false
+                profile = profile.consumeItem(itemId, qty)
+                return true
+            }
+            override fun onConsumeSelectedSlot(qty: Int) {
+                selectedConsumed += qty
+            }
+        }
+        val sim = GameSimulation(world, audio, callbacks)
+        sim.flyMode = true
+        sim.profile = profile
+        sim.enemies.clear()
+
+        val enemy = com.example.engine.EnemyEntity(
+            x = sim.playerX,
+            y = sim.playerY,
+            z = sim.playerZ - 2.0f,
+            kind = MobKind.ZOMBIE,
+            hp = 45,
+            maxHp = 45
+        )
+        sim.enemies.add(enemy)
+        sim.yaw = 0f
+        sim.pitch = 0f
+
+        // Fire plasma blaster then reload
+        val blaster = GameCatalog.getItem("weapon_plasma_blaster")!!
+        sim.heldItemId = blaster.id
+        sim.heldItemCategory = blaster.category
+        sim.equippedToolType = blaster.toolType
+        sim.attackDamage = blaster.attackDamage
+        sim.triggerPrimaryAction()
+        assertEquals(7, sim.getClipAmmo("weapon_plasma_blaster"))
+        assertTrue(sim.reloadWeapon())
+        repeat(30) { sim.step(0.05f) }
+        assertEquals(8, sim.getClipAmmo("weapon_plasma_blaster"))
+        assertEquals(23L, profile.countItem("PLASMA_CELL"))
+
+        // Throw bottle -> rotates in air -> consumes inventory -> breaks/settles & triggers NPC reaction
+        val bottleItem = GameCatalog.getItem("throw_fizz_bottle")!!
+        sim.heldItemId = bottleItem.id
+        sim.heldItemCategory = bottleItem.category
+        sim.equippedToolType = bottleItem.toolType
+        sim.attackDamage = bottleItem.attackDamage
+        assertTrue(sim.triggerThrowHeldItem())
+        assertEquals(1, selectedConsumed)
+        val bottle = sim.throwables.firstOrNull { it.itemId == "throw_fizz_bottle" }
+        assertNotNull(bottle)
+        assertTrue(bottle!!.spinX > 0f && bottle.breaksOnSettle)
+
+        // Advance simulation to allow bottle arc, impact, particles & NPC recovery
+        repeat(80) { sim.step(0.05f) }
+        assertTrue(sim.throwables.none { it.itemId == "throw_fizz_bottle" })
+        assertEquals(com.example.engine.NpcReactionState.NORMAL, enemy.reactionState)
     }
 }

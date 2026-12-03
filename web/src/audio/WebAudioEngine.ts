@@ -135,6 +135,21 @@ export class WebAudioEngine {
       case 'levelUp':
         this.playTone(440, 880, 0.24, 'triangle', 0.12);
         break;
+      case 'blaster':
+        this.playTone(980, 210, 0.11, 'square', 0.11);
+        break;
+      case 'reload':
+        this.playTone(340, 680, 0.14, 'triangle', 0.10);
+        break;
+      case 'throw':
+        this.playTone(260, 540, 0.09, 'sine', 0.10);
+        break;
+      case 'bottleBreak':
+        this.playTone(1350, 320, 0.16, 'sawtooth', 0.13);
+        break;
+      case 'cartoonBonk':
+        this.playTone(460, 140, 0.13, 'triangle', 0.14);
+        break;
     }
   }
 }

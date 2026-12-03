@@ -14,6 +14,11 @@ interface CosmoAudioSink {
     fun playBossRoar()
     fun playRocketLaunch()
     fun playLevelUp()
+    fun playBlaster() {}
+    fun playReload() {}
+    fun playThrow() {}
+    fun playBottleBreak() {}
+    fun playCartoonBonk() {}
 }
 
 object NoOpAudioSink : CosmoAudioSink {
@@ -30,4 +35,9 @@ object NoOpAudioSink : CosmoAudioSink {
     override fun playBossRoar() {}
     override fun playRocketLaunch() {}
     override fun playLevelUp() {}
+    override fun playBlaster() {}
+    override fun playReload() {}
+    override fun playThrow() {}
+    override fun playBottleBreak() {}
+    override fun playCartoonBonk() {}
 }
