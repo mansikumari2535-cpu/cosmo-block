@@ -33,6 +33,72 @@ interface MainMenuProps {
 }
 
 /**
+ * Crisp unblurred pixel-voxel landscape backdrop inspired by classic Minetest menu scenes.
+ * Uses sharp SVG voxel geometry (no CSS blur filter).
+ */
+const VoxelHorizonBackdrop: React.FC = () => (
+  <svg
+    viewBox="0 0 320 180"
+    preserveAspectRatio="xMidYMid slice"
+    aria-hidden="true"
+    shapeRendering="crispEdges"
+    className="pointer-events-none fixed inset-0 h-full w-full"
+  >
+    {/* Crisp banded voxel sky */}
+    <rect x="0" y="0" width="320" height="28" fill="#4B8AD1" />
+    <rect x="0" y="28" width="320" height="28" fill="#6AA5E3" />
+    <rect x="0" y="56" width="320" height="28" fill="#92C1EE" />
+    <rect x="0" y="84" width="320" height="22" fill="#BBD8F4" />
+
+    {/* Blocky voxel clouds */}
+    <rect x="24" y="20" width="34" height="8" fill="#EDF4FC" />
+    <rect x="30" y="14" width="20" height="6" fill="#FFFFFF" />
+    <rect x="118" y="28" width="42" height="7" fill="#E6F0FA" />
+    <rect x="128" y="22" width="22" height="6" fill="#FFFFFF" />
+    <rect x="226" y="18" width="48" height="8" fill="#EDF4FC" />
+    <rect x="238" y="12" width="24" height="6" fill="#FFFFFF" />
+
+    {/* Distant voxel mesa & mountain ridges */}
+    <rect x="0" y="92" width="58" height="22" fill="#7289A1" />
+    <rect x="14" y="84" width="28" height="10" fill="#7D94AC" />
+    <rect x="58" y="98" width="52" height="16" fill="#6B8299" />
+    <rect x="150" y="88" width="66" height="26" fill="#6F869E" />
+    <rect x="168" y="80" width="34" height="8" fill="#7E95AD" />
+    <rect x="248" y="94" width="72" height="20" fill="#697F96" />
+
+    {/* Midground grass & sandstone voxel terrain */}
+    <rect x="0" y="106" width="320" height="74" fill="#6D5338" />
+    <rect x="0" y="106" width="320" height="8" fill="#4E7E3D" />
+    <rect x="0" y="114" width="320" height="4" fill="#3F6931" />
+    <rect x="12" y="118" width="44" height="8" fill="#8C6E4C" />
+    <rect x="96" y="114" width="70" height="10" fill="#7B5E3F" />
+    <rect x="210" y="116" width="84" height="10" fill="#8A6C4B" />
+
+    {/* Stepped foreground voxel blocks */}
+    <rect x="0" y="132" width="68" height="48" fill="#5B442E" />
+    <rect x="0" y="132" width="68" height="6" fill="#477438" />
+    <rect x="68" y="142" width="88" height="38" fill="#4E3A27" />
+    <rect x="68" y="142" width="88" height="5" fill="#406932" />
+    <rect x="156" y="136" width="74" height="44" fill="#59422C" />
+    <rect x="156" y="136" width="74" height="6" fill="#4B793B" />
+    <rect x="230" y="128" width="90" height="52" fill="#4B3826" />
+    <rect x="230" y="128" width="90" height="6" fill="#426E34" />
+
+    {/* Pixel trees */}
+    <rect x="28" y="116" width="5" height="16" fill="#4F3520" />
+    <rect x="21" y="104" width="19" height="12" fill="#2F5D28" />
+    <rect x="24" y="99" width="13" height="6" fill="#3C7433" />
+
+    <rect x="274" y="110" width="6" height="18" fill="#4F3520" />
+    <rect x="266" y="97" width="22" height="14" fill="#2B5724" />
+    <rect x="270" y="91" width="14" height="6" fill="#396E30" />
+
+    {/* Subtle vignette dark border around edges */}
+    <rect x="0" y="0" width="320" height="180" fill="rgba(11, 16, 24, 0.22)" />
+  </svg>
+);
+
+/**
  * Original beveled pixel-voxel COSMO BLOCK wordmark (SVG, zero external or copyrighted assets).
  */
 const CosmoBlockLogo: React.FC<{ className?: string }> = ({ className = '' }) => {
@@ -71,21 +137,21 @@ const CosmoBlockLogo: React.FC<{ className?: string }> = ({ className = '' }) =>
       aria-label="COSMO BLOCK"
       shapeRendering="crispEdges"
     >
-      {/* Small original cyan/amber planet voxel emblem */}
-      <rect x="0.8" y="0.9" width="4.1" height="4.1" fill="#161920" />
+      {/* Original cyan/amber voxel block emblem */}
+      <rect x="0.8" y="0.9" width="4.1" height="4.1" fill="#141820" />
       <rect x="1.1" y="1.1" width="3.5" height="2.0" fill="#38BDF8" />
       <rect x="1.1" y="3.1" width="3.5" height="1.5" fill="#F59E0B" />
       {rects.map((cell, idx) => (
         <g key={idx}>
-          <rect x={cell.x + 0.16} y={cell.y + 1.0 + 0.2} width="1.05" height="1.05" fill="#171A21" />
+          <rect x={cell.x + 0.16} y={cell.y + 1.0 + 0.2} width="1.05" height="1.05" fill="#14171D" />
           <rect
             x={cell.x}
             y={cell.y + 1.0}
             width="0.96"
             height="0.96"
-            fill={cell.row === 0 ? '#DDE3EB' : '#B3BCC8'}
+            fill={cell.row === 0 ? '#E3E9F0' : '#B8C2CE'}
           />
-          <rect x={cell.x} y={cell.y + 1.0} width="0.96" height="0.22" fill="rgba(255,255,255,0.35)" />
+          <rect x={cell.x} y={cell.y + 1.0} width="0.96" height="0.22" fill="rgba(255,255,255,0.4)" />
         </g>
       ))}
     </svg>
@@ -121,7 +187,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [newWorldPlanetId, setNewWorldPlanetId] = useState('earth');
   const [confirmDeleteWorld, setConfirmDeleteWorld] = useState<SavedWorldMeta | null>(null);
 
-  // Preserved sub-modals accessible from inside Start Game
+  // Sub-modals accessible cleanly inside Start Game
   const [showCharacters, setShowCharacters] = useState(false);
   const [showWorldMap, setShowWorldMap] = useState(false);
 
@@ -176,39 +242,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   return (
-    <div className="relative flex min-h-screen w-full items-center justify-center overflow-y-auto px-3 py-4 select-none">
-      {/* Blurred Minetest-style blue sky & sandy/earthy voxel horizon background */}
-      <div
-        className="pointer-events-none fixed inset-0"
-        style={{
-          background:
-            'linear-gradient(180deg, #5695DC 0%, #8FC1EF 33%, #D6E7F8 47%, #9C815F 49%, #7D6344 74%, #493B2A 100%)',
-        }}
-      />
-      <div
-        className="pointer-events-none fixed inset-0"
-        style={{
-          background:
-            'radial-gradient(circle at 22% 24%, rgba(255,255,255,0.45), transparent 28%),' +
-            'radial-gradient(circle at 78% 20%, rgba(255,255,255,0.42), transparent 30%),' +
-            'radial-gradient(circle at 46% 52%, rgba(92,70,48,0.55), transparent 22%),' +
-            'radial-gradient(circle at 18% 72%, rgba(61,93,51,0.42), transparent 18%),' +
-            'radial-gradient(circle at 78% 74%, rgba(61,93,51,0.42), transparent 20%)',
-          filter: 'blur(26px)',
-        }}
-      />
+    <div className="cosmo-scroll relative flex h-[100dvh] w-full flex-col items-center justify-start overflow-y-auto px-3 py-3 sm:justify-center sm:py-5 select-none">
+      <VoxelHorizonBackdrop />
 
-      {/* Top-left subtle game title label matching reference screenshot */}
+      {/* Top-left game label matching classic Minetest menu corner label */}
       <div
-        className="pointer-events-none fixed left-3 top-2 z-10 text-xs font-medium text-white/95"
-        style={{ textShadow: '1px 1px 2px rgba(0,0,0,0.75)' }}
+        className="pointer-events-none fixed left-2.5 top-1.5 z-10 text-xs font-medium text-white/95"
+        style={{ textShadow: '1px 1px 1px rgba(0,0,0,0.8)' }}
       >
         Cosmo Block
       </div>
 
-      {/* Centered Logo + Tabbed Rectangular Panel */}
-      <div className="relative z-10 flex w-full max-w-[820px] flex-col items-center">
-        <CosmoBlockLogo className="mb-1.5 h-10 w-[260px] sm:h-12 sm:w-[320px]" />
+      {/* Centered Logo + Tabbed Classic Minetest Rectangular Frame */}
+      <div className="relative z-10 my-auto flex w-full max-w-[780px] flex-col items-center pt-3 sm:pt-0">
+        <CosmoBlockLogo className="mb-1.5 h-8 w-[220px] sm:h-11 sm:w-[310px]" />
 
         <div className="w-full">
           {/* ONLY 3 tabs in exact order: 1. Start Game, 2. Settings, 3. About */}
@@ -229,10 +276,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   aria-selected={active}
                   data-testid={tab.testId}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[42px] border border-[#1A212A] px-4 py-2 text-xs sm:px-5 sm:text-sm transition-colors ${
+                  className={`border border-[#161D26] px-3.5 py-2 text-xs sm:px-5 sm:text-sm transition-colors ${
                     active
-                      ? 'border-b-0 bg-[#374352]/85 font-semibold text-white'
-                      : 'bg-[#27313D]/85 text-[#C2CBD6] hover:bg-[#303B49]/90 hover:text-white'
+                      ? 'relative z-10 -mb-[1px] min-h-[40px] border-b-[#3A495C] bg-[#3A495C]/95 font-semibold text-white'
+                      : 'min-h-[36px] bg-[#26303D]/92 text-[#C4CDD8] hover:bg-[#313D4D]/95 hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -241,36 +288,38 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             })}
           </div>
 
-          {/* Main Slate Translucent Rectangular Frame */}
+          {/* Classic Minetest Blue/Grey Rectangular Frame */}
           <div
-            className="min-h-[340px] w-full border border-[#1A212A] bg-[#374352]/85 p-3.5 shadow-xl sm:min-h-[380px] sm:p-5"
+            className="w-full border border-[#161D26] bg-[#3A495C]/94 p-3 sm:p-5"
             style={{
-              boxShadow: 'inset 0 0 0 1px rgba(117, 135, 158, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35)',
+              boxShadow: 'inset 0 1px 0 rgba(154, 176, 204, 0.35), 0 8px 24px rgba(0, 0, 0, 0.4)',
             }}
           >
             {activeTab === 'START_GAME' && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-                {/* Left Column (~38% on desktop/landscape): World options, Hero & Play Game */}
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12 sm:gap-5">
+                {/* Left Column: World Options, Hero/Planet Summary, Play Game */}
                 <div className="flex flex-col justify-between gap-3 sm:col-span-5">
-                  <div className="space-y-3">
-                    <p className="text-sm text-[#F3F5F8]">World Options:</p>
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold tracking-wide text-[#F1F5F9] sm:text-sm">World Options:</p>
 
                     <button
                       type="button"
                       data-testid="mode_creative_card"
                       onClick={() => setSelectedMode((m) => (m === 'CREATIVE' ? 'SURVIVAL' : 'CREATIVE'))}
-                      className="flex min-h-[36px] items-center gap-2 text-left text-sm text-[#F3F5F8]"
+                      className="flex min-h-[38px] items-center gap-2 text-left text-xs text-[#F1F5F9] sm:text-sm"
                     >
-                      <span className="flex h-5 w-5 items-center justify-center border border-[#1A212A] bg-[#141517]">
-                        {selectedMode === 'CREATIVE' && <Check className="h-3.5 w-3.5 text-[#9CD0FF]" />}
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center border border-[#10141A] bg-[#14171C]">
+                        {selectedMode === 'CREATIVE' && <Check className="h-3.5 w-3.5 text-[#9AD0FF]" />}
                       </span>
                       <span>Creative Mode</span>
                     </button>
 
-                    <div className="border border-[#1A212A] bg-[#14181F]/50 p-2.5 text-xs">
+                    <div className="border border-[#161D26] bg-[#1A212B]/85 p-2.5 text-xs">
                       <p className="truncate font-semibold text-white">{selectedWorld.name}</p>
-                      <p className="mt-0.5 text-[#C2CBD6]">Planet: {activePlanet?.name || 'Earth'}</p>
-                      <p className="text-[#C2CBD6]">Hero: {activeCharacter?.name || 'Alex Nova'}</p>
+                      <p className="mt-0.5 text-[#C4CDD8]">
+                        Planet: {activePlanet?.name || 'Earth'} • {selectedMode === 'CREATIVE' ? 'Creative' : 'Survival'}
+                      </p>
+                      <p className="text-[#C4CDD8]">Hero: {activeCharacter?.name || 'Alex Nova'}</p>
                     </div>
                   </div>
 
@@ -280,7 +329,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         type="button"
                         data-testid="menu_characters_button"
                         onClick={() => setShowCharacters(true)}
-                        className="h-10 border border-[#1B1E23] bg-[#3E4249] px-3 text-xs text-white hover:bg-[#494E57]"
+                        className="min-h-[40px] border border-[#161A20] bg-[#434952] px-3 text-xs text-white hover:bg-[#4F5661]"
                         style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)' }}
                       >
                         Character
@@ -289,7 +338,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         type="button"
                         data-testid="solar_map_preview_button"
                         onClick={() => setShowWorldMap(true)}
-                        className="h-10 border border-[#1B1E23] bg-[#3E4249] px-3 text-xs text-white hover:bg-[#494E57]"
+                        className="min-h-[40px] border border-[#161A20] bg-[#434952] px-3 text-xs text-white hover:bg-[#4F5661]"
                         style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)' }}
                       >
                         Planets
@@ -299,7 +348,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       type="button"
                       data-testid="play_button"
                       onClick={() => onPlayWorld(selectedWorld.worldId, selectedMode, selectedWorld.activePlanetId)}
-                      className="h-11 w-full border border-[#1B1E23] bg-[#345675] px-4 text-sm font-semibold text-white hover:bg-[#3F678B]"
+                      className="min-h-[44px] w-full border border-[#161A20] bg-[#34597B] px-4 text-sm font-semibold text-white hover:bg-[#3F6B94]"
                       style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28)' }}
                     >
                       Play Game
@@ -307,13 +356,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   </div>
                 </div>
 
-                {/* Right Column (~62% on desktop/landscape): Select World list + New World directly beneath */}
+                {/* Right Column: Select World list + New World directly beneath */}
                 <div className="flex flex-col gap-2 sm:col-span-7">
-                  <p className="text-sm text-[#F3F5F8]">Select World:</p>
+                  <p className="text-xs font-semibold tracking-wide text-[#F1F5F9] sm:text-sm">Select World:</p>
 
                   <div
                     data-testid="world_list_box"
-                    className="cosmo-scroll h-[220px] w-full overflow-y-auto border border-[#0A0B0D] bg-[#141517] p-0.5 sm:h-[260px]"
+                    className="cosmo-scroll h-[150px] w-full overflow-y-auto border border-[#0B0D10] bg-[#141619] p-0.5 sm:h-[240px]"
                   >
                     {effectiveWorlds.map((world) => {
                       const isSelected = world.worldId === selectedWorld.worldId;
@@ -332,18 +381,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                             onPlayWorld(world.worldId, world.gameMode === 'CREATIVE' ? 'CREATIVE' : 'SURVIVAL', world.activePlanetId)
                           }
                           className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors ${
-                            isSelected ? 'bg-[#3A5774] text-white' : 'text-[#DCE2EA] hover:bg-white/5'
+                            isSelected ? 'bg-[#3B5D7E] text-white' : 'text-[#DCE2EA] hover:bg-white/5'
                           }`}
                         >
                           <div className="min-w-0 pr-2">
-                            <p className={`truncate text-sm ${isSelected ? 'font-semibold' : 'font-normal'}`}>
+                            <p className={`truncate text-xs sm:text-sm ${isSelected ? 'font-semibold' : 'font-normal'}`}>
                               {world.name}
                             </p>
-                            <p className={`text-[11px] ${isSelected ? 'text-[#D6E8FA]' : 'text-[#9CA7B5]'}`}>
+                            <p className={`text-[11px] ${isSelected ? 'text-[#D8EBFC]' : 'text-[#9BA6B4]'}`}>
                               {planetName} • {modeLabel}
                             </p>
                           </div>
-                          <span className={`shrink-0 text-[11px] ${isSelected ? 'text-[#D6E8FA]' : 'text-[#737E8C]'}`}>
+                          <span className={`shrink-0 text-[11px] ${isSelected ? 'text-[#D8EBFC]' : 'text-[#737E8C]'}`}>
                             [#{world.seed % 100000}]
                           </span>
                         </button>
@@ -351,13 +400,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     })}
                   </div>
 
+                  {/* New World directly beneath the world list */}
                   <div className="flex items-center justify-end gap-2 pt-0.5">
                     {effectiveWorlds.length > 1 && (
                       <button
                         type="button"
                         data-testid="delete_world_button"
                         onClick={() => setConfirmDeleteWorld(selectedWorld)}
-                        className="h-10 border border-[#1B1E23] bg-[#3E4249] px-4 text-xs text-white hover:bg-[#494E57]"
+                        className="min-h-[40px] border border-[#161A20] bg-[#434952] px-4 text-xs text-white hover:bg-[#4F5661]"
                         style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.2)' }}
                       >
                         Delete
@@ -367,7 +417,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       type="button"
                       data-testid="new_world_button"
                       onClick={openNewWorldModal}
-                      className="h-10 min-w-[140px] border border-[#1B1E23] bg-[#3E4249] px-5 text-sm text-white hover:bg-[#494E57]"
+                      className="min-h-[40px] min-w-[140px] border border-[#161A20] bg-[#434952] px-5 text-xs sm:text-sm text-white hover:bg-[#4F5661]"
                       style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)' }}
                     >
                       New World
@@ -378,14 +428,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             )}
 
             {activeTab === 'SETTINGS' && (
-              <div className="cosmo-scroll flex max-h-[340px] flex-col gap-3 overflow-y-auto pr-1 text-sm text-[#F3F5F8]">
-                <div className="flex items-center justify-between">
+              <div className="cosmo-scroll flex max-h-[60dvh] sm:max-h-[340px] flex-col gap-3 overflow-y-auto pr-1 text-sm text-[#F1F5F9]">
+                <div className="flex items-center justify-between border-b border-[#222B37] pb-1.5">
                   <p className="font-semibold text-white">Settings</p>
                   {settingsSaved && <span className="text-xs font-semibold text-emerald-300">Saved</span>}
                 </div>
 
                 <div>
-                  <p className="mb-1 text-xs text-[#C2CBD6]">Graphics Quality</p>
+                  <p className="mb-1 text-xs text-[#C4CDD8]">Graphics Quality</p>
                   <div className="grid grid-cols-3 gap-2">
                     {(['LOW', 'MEDIUM', 'HIGH'] as const).map((tier) => (
                       <button
@@ -396,8 +446,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           setQuality(tier);
                           setSettingsSaved(false);
                         }}
-                        className={`h-9 border border-[#1B1E23] text-xs ${
-                          quality === tier ? 'bg-[#345675] font-semibold text-white' : 'bg-[#3E4249] text-[#DCE2EA]'
+                        className={`min-h-[38px] border border-[#161A20] text-xs ${
+                          quality === tier ? 'bg-[#34597B] font-semibold text-white' : 'bg-[#434952] text-[#DCE2EA]'
                         }`}
                         style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.2)' }}
                       >
@@ -411,7 +461,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <div>
                     <div className="mb-1 flex justify-between text-xs">
                       <span>Music Volume</span>
-                      <span className="text-[#C2CBD6]">{Math.round(musicVol * 100)}%</span>
+                      <span className="text-[#C4CDD8]">{Math.round(musicVol * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -428,7 +478,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <div>
                     <div className="mb-1 flex justify-between text-xs">
                       <span>Sound Volume</span>
-                      <span className="text-[#C2CBD6]">{Math.round(sfxVol * 100)}%</span>
+                      <span className="text-[#C4CDD8]">{Math.round(sfxVol * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -447,7 +497,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <div>
                   <div className="mb-1 flex justify-between text-xs">
                     <span>Camera Look Sensitivity</span>
-                    <span className="text-[#C2CBD6]">{lookSens.toFixed(2)}x</span>
+                    <span className="text-[#C4CDD8]">{lookSens.toFixed(2)}x</span>
                   </div>
                   <input
                     type="range"
@@ -470,10 +520,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       setThirdPerson((v) => !v);
                       setSettingsSaved(false);
                     }}
-                    className="flex items-center gap-2 text-xs"
+                    className="flex min-h-[36px] items-center gap-2 text-xs"
                   >
-                    <span className="flex h-5 w-5 items-center justify-center border border-[#1A212A] bg-[#141517]">
-                      {thirdPerson && <Check className="h-3.5 w-3.5 text-[#9CD0FF]" />}
+                    <span className="flex h-5 w-5 items-center justify-center border border-[#10141A] bg-[#141619]">
+                      {thirdPerson && <Check className="h-3.5 w-3.5 text-[#9AD0FF]" />}
                     </span>
                     Third-Person Camera
                   </button>
@@ -484,10 +534,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       setTouchControls((v) => !v);
                       setSettingsSaved(false);
                     }}
-                    className="flex items-center gap-2 text-xs"
+                    className="flex min-h-[36px] items-center gap-2 text-xs"
                   >
-                    <span className="flex h-5 w-5 items-center justify-center border border-[#1A212A] bg-[#141517]">
-                      {touchControls && <Check className="h-3.5 w-3.5 text-[#9CD0FF]" />}
+                    <span className="flex h-5 w-5 items-center justify-center border border-[#10141A] bg-[#141619]">
+                      {touchControls && <Check className="h-3.5 w-3.5 text-[#9AD0FF]" />}
                     </span>
                     On-Screen Touch Controls
                   </button>
@@ -498,7 +548,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     type="button"
                     data-testid="menu_logout_button"
                     onClick={onLogout}
-                    className="h-10 border border-[#1B1E23] bg-[#6B2D33] px-4 text-xs text-white hover:bg-[#7F373E]"
+                    className="min-h-[40px] border border-[#161A20] bg-[#6B2D33] px-4 text-xs text-white hover:bg-[#7F373E]"
                     style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.2)' }}
                   >
                     Sign Out ({profile.commanderName})
@@ -516,7 +566,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         setThirdPerson(false);
                         setSettingsSaved(false);
                       }}
-                      className="h-10 border border-[#1B1E23] bg-[#3E4249] px-4 text-xs text-white hover:bg-[#494E57]"
+                      className="min-h-[40px] border border-[#161A20] bg-[#434952] px-4 text-xs text-white hover:bg-[#4F5661]"
                       style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.2)' }}
                     >
                       Reset
@@ -535,7 +585,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         });
                         setSettingsSaved(true);
                       }}
-                      className="h-10 border border-[#1B1E23] bg-[#345675] px-5 text-xs font-semibold text-white hover:bg-[#3F678B]"
+                      className="min-h-[40px] border border-[#161A20] bg-[#34597B] px-5 text-xs font-semibold text-white hover:bg-[#3F6B94]"
                       style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.25)' }}
                     >
                       Save Settings
@@ -546,31 +596,31 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             )}
 
             {activeTab === 'ABOUT' && (
-              <div className="cosmo-scroll flex max-h-[340px] flex-col gap-3 overflow-y-auto pr-1 text-sm text-[#F3F5F8]">
-                <p className="text-base font-bold text-white">COSMO BLOCK</p>
+              <div className="cosmo-scroll flex max-h-[60dvh] sm:max-h-[340px] flex-col gap-3 overflow-y-auto pr-1 text-sm text-[#F1F5F9]">
+                <p className="border-b border-[#222B37] pb-1.5 text-base font-bold text-white">COSMO BLOCK</p>
                 <p className="text-xs leading-relaxed text-[#DCE2EA]">
                   COSMO BLOCK is an original 3D voxel survival and planetary sandbox adventure spanning{' '}
                   {catalog.planets.length} independent worlds — from Earth, Moon, and Mars to the Nether, End, and Sun.
                 </p>
-                <div className="space-y-1 border border-[#0A0B0D] bg-[#141517] p-3 text-xs text-[#C2CBD6]">
+                <div className="space-y-1 border border-[#0B0D10] bg-[#141619] p-3 text-xs text-[#C4CDD8]">
                   <p className="font-semibold text-white">Highlights</p>
                   <p>• {characters.length} unique playable 3D characters with distinct voxel models & abilities</p>
                   <p>• Independent world seeds, terrain generation, biomes, ores & boss encounters per planet</p>
                   <p>• Crafting tables, blast furnaces, chests, Upgrade Forge & Redstone automation</p>
                   <p>• Energy blasters, throwable bottles & stones, Verity Warden & 1,025 Ender Poké-Team</p>
                 </div>
-                <div className="border border-[#0A0B0D] bg-[#141517] p-3 text-xs text-[#C2CBD6]">
+                <div className="border border-[#0B0D10] bg-[#141619] p-3 text-xs text-[#C4CDD8]">
                   <p className="font-semibold text-white">Controls</p>
                   <p className="mt-1">
                     Desktop: Click viewport to look • WASD Move • Left-Click Mine/Attack • Right-Click/E Place/Use • X
                     Throw • R Reload • K Ability • 1-9 Hotbar • Tab Inventory
                   </p>
                   <p className="mt-1">
-                    Mobile: Left stick Move • Drag screen to look • Action buttons for Mine, Place, Throw, Reload &
-                    Ability
+                    Mobile: Plays in Landscape • Left stick Move • Drag screen to look • Action buttons for Mine, Place,
+                    Throw, Reload & Ability
                   </p>
                 </div>
-                <p className="text-xs text-[#9CA7B5]">
+                <p className="text-xs text-[#9BA6B4]">
                   Commander: {profile.commanderName} • Level {profile.level}
                 </p>
               </div>
@@ -587,13 +637,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             if (e.target === e.currentTarget) setShowNewWorldModal(false);
           }}
         >
-          <div className="w-full max-w-md border border-[#1A212A] bg-[#2D3744] p-4 text-sm text-[#F3F5F8] shadow-2xl">
-            <div className="mb-3 flex items-center justify-between border-b border-[#1A212A] pb-2">
+          <div className="cosmo-scroll max-h-[90dvh] w-full max-w-md overflow-y-auto border border-[#161D26] bg-[#2D3846] p-4 text-sm text-[#F1F5F9] shadow-2xl">
+            <div className="mb-3 flex items-center justify-between border-b border-[#161D26] pb-2">
               <h2 className="font-bold text-white">Create New World</h2>
               <button
                 type="button"
                 onClick={() => setShowNewWorldModal(false)}
-                className="flex h-8 w-8 items-center justify-center text-[#C2CBD6] hover:text-white"
+                aria-label="Close Create World Dialog"
+                className="flex h-9 w-9 items-center justify-center text-[#C4CDD8] hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -601,19 +652,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
             <div className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs text-[#C2CBD6]">World Name</label>
+                <label className="mb-1 block text-xs text-[#C4CDD8]">World Name</label>
                 <input
                   type="text"
                   maxLength={40}
                   data-testid="new_world_name_input"
                   value={newWorldName}
                   onChange={(e) => setNewWorldName(e.target.value)}
-                  className="h-10 w-full border border-[#0A0B0D] bg-[#141517] px-3 text-sm text-white outline-none focus:border-[#6DA4D9]"
+                  className="h-10 w-full border border-[#0B0D10] bg-[#141619] px-3 text-sm text-white outline-none focus:border-[#6DA4D9]"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs text-[#C2CBD6]">Seed (Optional)</label>
+                <label className="mb-1 block text-xs text-[#C4CDD8]">Seed (Optional)</label>
                 <input
                   type="text"
                   maxLength={32}
@@ -621,20 +672,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   value={newWorldSeed}
                   onChange={(e) => setNewWorldSeed(e.target.value)}
                   placeholder="Leave blank for random world"
-                  className="h-10 w-full border border-[#0A0B0D] bg-[#141517] px-3 text-sm text-white placeholder-[#737E8C] outline-none focus:border-[#6DA4D9]"
+                  className="h-10 w-full border border-[#0B0D10] bg-[#141619] px-3 text-sm text-white placeholder-[#737E8C] outline-none focus:border-[#6DA4D9]"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs text-[#C2CBD6]">Game Mode</label>
+                <label className="mb-1 block text-xs text-[#C4CDD8]">Game Mode</label>
                 <div className="grid grid-cols-2 gap-2">
                   {(['SURVIVAL', 'CREATIVE'] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setNewWorldMode(m)}
-                      className={`h-9 border border-[#1B1E23] text-xs ${
-                        newWorldMode === m ? 'bg-[#345675] font-semibold text-white' : 'bg-[#3E4249] text-[#DCE2EA]'
+                      className={`min-h-[38px] border border-[#161A20] text-xs ${
+                        newWorldMode === m ? 'bg-[#34597B] font-semibold text-white' : 'bg-[#434952] text-[#DCE2EA]'
                       }`}
                     >
                       {m === 'SURVIVAL' ? 'Survival' : 'Creative'}
@@ -644,11 +695,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs text-[#C2CBD6]">Starting Planet</label>
+                <label className="mb-1 block text-xs text-[#C4CDD8]">Starting Planet</label>
                 <select
                   value={newWorldPlanetId}
                   onChange={(e) => setNewWorldPlanetId(e.target.value)}
-                  className="h-10 w-full border border-[#0A0B0D] bg-[#141517] px-2 text-xs text-white outline-none"
+                  className="h-10 w-full border border-[#0B0D10] bg-[#141619] px-2 text-xs text-white outline-none"
                 >
                   {catalog.planets
                     .filter((p) => newWorldMode === 'CREATIVE' || p.id === 'earth' || unlockedPlanets.includes(p.id))
@@ -665,7 +716,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <button
                 type="button"
                 onClick={() => setShowNewWorldModal(false)}
-                className="h-9 border border-[#1B1E23] bg-[#3E4249] px-3 text-xs text-white hover:bg-[#494E57]"
+                className="min-h-[38px] border border-[#161A20] bg-[#434952] px-3 text-xs text-white hover:bg-[#4F5661]"
               >
                 Cancel
               </button>
@@ -682,7 +733,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   });
                   setShowNewWorldModal(false);
                 }}
-                className="h-9 border border-[#1B1E23] bg-[#3E4249] px-4 text-xs text-white hover:bg-[#494E57]"
+                className="min-h-[38px] border border-[#161A20] bg-[#434952] px-4 text-xs text-white hover:bg-[#4F5661]"
               >
                 Save
               </button>
@@ -699,7 +750,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   });
                   setShowNewWorldModal(false);
                 }}
-                className="h-9 border border-[#1B1E23] bg-[#345675] px-4 text-xs font-semibold text-white hover:bg-[#3F678B]"
+                className="min-h-[38px] border border-[#161A20] bg-[#34597B] px-4 text-xs font-semibold text-white hover:bg-[#3F6B94]"
               >
                 Create & Play
               </button>
@@ -711,16 +762,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* Delete World Confirmation */}
       {confirmDeleteWorld && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-sm border border-[#1A212A] bg-[#2D3744] p-4 text-sm text-[#F3F5F8]">
+          <div className="w-full max-w-sm border border-[#161D26] bg-[#2D3846] p-4 text-sm text-[#F1F5F9]">
             <h3 className="font-bold text-white">Delete World?</h3>
-            <p className="mt-2 text-xs text-[#C2CBD6]">
+            <p className="mt-2 text-xs text-[#C4CDD8]">
               Delete '{confirmDeleteWorld.name}' and its saved block edits? This cannot be undone.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteWorld(null)}
-                className="h-9 border border-[#1B1E23] bg-[#3E4249] px-3 text-xs text-white"
+                className="min-h-[38px] border border-[#161A20] bg-[#434952] px-3 text-xs text-white"
               >
                 Cancel
               </button>
@@ -730,7 +781,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   onDeleteWorld(confirmDeleteWorld.worldId);
                   setConfirmDeleteWorld(null);
                 }}
-                className="h-9 border border-[#1B1E23] bg-[#6B2D33] px-4 text-xs font-semibold text-white"
+                className="min-h-[38px] border border-[#161A20] bg-[#6B2D33] px-4 text-xs font-semibold text-white"
               >
                 Delete
               </button>
@@ -742,13 +793,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* Solar Map Modal (accessible from Start Game -> Planets) */}
       {showWorldMap && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col border border-[#1A212A] bg-[#2D3744] p-4 text-white shadow-2xl">
-            <div className="mb-3 flex items-center justify-between border-b border-[#1A212A] pb-2">
+          <div className="flex max-h-[88dvh] w-full max-w-2xl flex-col border border-[#161D26] bg-[#2D3846] p-4 text-white shadow-2xl">
+            <div className="mb-3 flex items-center justify-between border-b border-[#161D26] pb-2">
               <h2 className="text-sm font-bold">PLANETS — {selectedWorld.name}</h2>
               <button
                 type="button"
                 onClick={() => setShowWorldMap(false)}
-                className="flex h-8 w-8 items-center justify-center text-[#C2CBD6] hover:text-white"
+                aria-label="Close Planets Dialog"
+                className="flex h-9 w-9 items-center justify-center text-[#C4CDD8] hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -759,11 +811,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 return (
                   <div
                     key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-3 border border-[#0A0B0D] bg-[#141517] p-3"
+                    className="flex flex-wrap items-center justify-between gap-3 border border-[#0B0D10] bg-[#141619] p-3"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-white">{p.name}</p>
-                      <p className="text-xs text-[#C2CBD6]">{p.description}</p>
+                      <p className="text-xs text-[#C4CDD8]">{p.description}</p>
                     </div>
                     <button
                       type="button"
@@ -772,9 +824,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         setShowWorldMap(false);
                         onPlayWorld(selectedWorld.worldId, selectedMode, p.id);
                       }}
-                      className={`h-9 border border-[#1B1E23] px-4 text-xs ${
+                      className={`min-h-[38px] border border-[#161A20] px-4 text-xs ${
                         isUnlocked
-                          ? 'bg-[#345675] font-semibold text-white hover:bg-[#3F678B]'
+                          ? 'bg-[#34597B] font-semibold text-white hover:bg-[#3F6B94]'
                           : 'cursor-not-allowed bg-[#25282D] text-[#6E7782]'
                       }`}
                     >

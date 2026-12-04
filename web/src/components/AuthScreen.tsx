@@ -72,7 +72,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   };
 
   return (
-    <div className="relative flex min-h-screen w-full items-center justify-center overflow-y-auto bg-[#050816] px-4 py-8">
+    <div className="cosmo-scroll relative flex h-[100dvh] w-full items-center justify-center overflow-y-auto bg-[#050816] px-4 py-6">
       <img
         src="/img_space_hero.jpg"
         alt="Cosmo Block deep space backdrop"

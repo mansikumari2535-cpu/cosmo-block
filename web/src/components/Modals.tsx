@@ -138,8 +138,8 @@ const Shell: React.FC<{
       <div
         className={
           isMinetest
-            ? `flex max-h-[92vh] w-full ${maxWidth} flex-col rounded-sm border-2 border-t-[#5c6270] border-l-[#5c6270] border-r-[#090a0d] border-b-[#090a0d] bg-[#1e2128]/95 shadow-2xl`
-            : `flex max-h-[90vh] w-full ${maxWidth} flex-col rounded-2xl border bg-[#0B1126] shadow-2xl ${
+            ? `flex max-h-[92dvh] w-full ${maxWidth} flex-col rounded-sm border-2 border-t-[#5c6270] border-l-[#5c6270] border-r-[#090a0d] border-b-[#090a0d] bg-[#1e2128]/95 shadow-2xl`
+            : `flex max-h-[90dvh] w-full ${maxWidth} flex-col rounded-2xl border bg-[#0B1126] shadow-2xl ${
                 accentClass.split(' ').find((c) => c.startsWith('border-')) || 'border-[#24325C]'
               }`
         }

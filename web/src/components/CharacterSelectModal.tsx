@@ -124,7 +124,7 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#24325C] bg-[#0B1126] shadow-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#24325C] bg-[#0B1126] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#24325C] bg-[#0F1733] px-4 py-3">
           <div>

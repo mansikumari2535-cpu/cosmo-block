@@ -15,6 +15,7 @@ import {
   Pickaxe,
   Plane,
   RefreshCw,
+  RotateCw,
   Send,
   Settings,
   Skull,
@@ -37,6 +38,7 @@ import {
   type CommanderProfileApi,
   type HudSnapshot,
 } from '../types/cosmo';
+import { requestLandscapeGameplay, useLandscapeGuard } from '../utils/orientation';
 import { ItemIcon } from './ItemIcon';
 import { GameModals, type ActiveModalType } from './Modals';
 import { VitalHud } from './VitalHud';
@@ -174,11 +176,11 @@ const TouchJoystick: React.FC<{
         if (pointerIdRef.current !== e.pointerId) return;
         resetStick();
       }}
-      className="fixed bottom-[3.75rem] left-3 z-30 flex h-24 w-24 sm:bottom-20 sm:left-4 sm:h-28 sm:w-28 touch-none select-none items-center justify-center rounded-full border-2 border-white/35 bg-black/45 shadow-lg backdrop-blur-[1px]"
+      className="cosmo-touch-left cosmo-short-joystick fixed z-30 flex h-24 w-24 sm:h-28 sm:w-28 touch-none select-none items-center justify-center rounded-full border-2 border-white/35 bg-black/45 shadow-lg backdrop-blur-[1px]"
     >
-      <div className="pointer-events-none h-14 w-14 rounded-full border border-white/15 bg-white/5" />
+      <div className="pointer-events-none h-12 w-12 sm:h-14 sm:w-14 rounded-full border border-white/15 bg-white/5" />
       <div
-        className="pointer-events-none absolute h-10 w-10 sm:h-11 sm:w-11 rounded-full border-2 border-white/80 bg-white/30 shadow-md"
+        className="pointer-events-none absolute h-9 w-9 sm:h-11 sm:w-11 rounded-full border-2 border-white/80 bg-white/30 shadow-md"
         style={{ transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)` }}
       />
     </div>
@@ -222,14 +224,18 @@ export const GameView: React.FC<GameViewProps> = ({
   const [webglError, setWebglError] = useState<string | null>(null);
   const [warpingPlanetName, setWarpingPlanetName] = useState<string | null>(null);
   const [saveWarning, setSaveWarning] = useState<string | null>(null);
+  const { needsLandscapeRotate } = useLandscapeGuard();
 
   const activeModalRef = useRef<ActiveModalType>('NONE');
   activeModalRef.current = activeModal;
   const chatOpenRef = useRef<boolean>(false);
   chatOpenRef.current = chatOpen;
+  const needsLandscapeRotateRef = useRef<boolean>(false);
+  needsLandscapeRotateRef.current = needsLandscapeRotate;
   const hudRef = useRef<HudSnapshot>(DEFAULT_HUD);
   hudRef.current = hud;
   const toastTimerRef = useRef<number | null>(null);
+  const canvasResizeFnRef = useRef<(() => void) | null>(null);
   const latestProfileRef = useRef<CommanderProfileApi>(initialProfile);
   latestProfileRef.current = profile;
 
@@ -409,16 +415,32 @@ export const GameView: React.FC<GameViewProps> = ({
     const resizeCanvas = () => {
       if (!canvas) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const w = Math.max(320, Math.floor(canvas.clientWidth * dpr));
-      const h = Math.max(240, Math.floor(canvas.clientHeight * dpr));
+      const cssW = canvas.clientWidth || window.innerWidth;
+      const cssH = canvas.clientHeight || window.innerHeight;
+      const w = Math.max(320, Math.floor(cssW * dpr));
+      const h = Math.max(200, Math.floor(cssH * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
     };
+    const resizeTimers: number[] = [];
+    let resizeRaf = 0;
+    const scheduleCanvasResize = () => {
+      resizeCanvas();
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(resizeCanvas);
+      resizeTimers.push(window.setTimeout(resizeCanvas, 120));
+      resizeTimers.push(window.setTimeout(resizeCanvas, 320));
+    };
+    canvasResizeFnRef.current = scheduleCanvasResize;
     resizeCanvas();
-    const ro = new ResizeObserver(resizeCanvas);
+
+    const ro = new ResizeObserver(scheduleCanvasResize);
     ro.observe(canvas);
+    window.addEventListener('resize', scheduleCanvasResize);
+    window.addEventListener('orientationchange', scheduleCanvasResize);
+    window.visualViewport?.addEventListener('resize', scheduleCanvasResize);
 
     let rafId = 0;
     let lastMs = performance.now();
@@ -436,7 +458,7 @@ export const GameView: React.FC<GameViewProps> = ({
         fpsLastSample = now;
       }
       if (canvas && renderer && sessionRef.current) {
-        const paused = activeModalRef.current !== 'NONE';
+        const paused = activeModalRef.current !== 'NONE' || needsLandscapeRotateRef.current;
         const effectiveDt = paused ? 0.0001 : dt;
         const json = sessionRef.current.stepAndRenderData(effectiveDt, canvas.width, canvas.height);
         const parsed = JSON.parse(json) as { hud: HudSnapshot; atmos: AtmosphereState };
@@ -466,9 +488,15 @@ export const GameView: React.FC<GameViewProps> = ({
     return () => {
       window.clearInterval(syncInterval);
       cancelAnimationFrame(rafId);
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      for (const t of resizeTimers) window.clearTimeout(t);
+      canvasResizeFnRef.current = null;
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       ro.disconnect();
+      window.removeEventListener('resize', scheduleCanvasResize);
+      window.removeEventListener('orientationchange', scheduleCanvasResize);
+      window.visualViewport?.removeEventListener('resize', scheduleCanvasResize);
       void flushCloudSave();
       audio.stopAmbientMusic();
       renderer?.dispose();
@@ -478,6 +506,19 @@ export const GameView: React.FC<GameViewProps> = ({
     // Run only once on GameView mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Trigger clean resize and release stuck inputs whenever orientation flips
+  useEffect(() => {
+    if (needsLandscapeRotate) {
+      sessionRef.current?.setMoveInput(0, 0);
+      sessionRef.current?.setMiningHeld(false);
+      sessionRef.current?.setJumpPressed(false);
+      sessionRef.current?.setFlyDownPressed(false);
+      touchLookRef.current.id = null;
+    } else {
+      canvasResizeFnRef.current?.();
+    }
+  }, [needsLandscapeRotate]);
 
   // Minimap live canvas draw
   useEffect(() => {
@@ -863,7 +904,7 @@ export const GameView: React.FC<GameViewProps> = ({
 
   if (webglError) {
     return (
-      <div className="flex h-screen w-full flex-col items-center justify-center bg-[#050816] p-6 text-center">
+      <div className="flex h-[100dvh] w-full flex-col items-center justify-center bg-[#050816] p-6 text-center">
         <h2 className="text-xl font-bold text-rose-400">3D WebGL Renderer Unavailable</h2>
         <p className="mt-2 max-w-md text-sm text-slate-300">{webglError}</p>
         <button
@@ -878,7 +919,7 @@ export const GameView: React.FC<GameViewProps> = ({
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-black">
+    <div className="relative h-[100dvh] w-screen overflow-hidden bg-black">
       {/* 3D WebGL Viewport */}
       <canvas
         ref={canvasRef}
@@ -916,7 +957,7 @@ export const GameView: React.FC<GameViewProps> = ({
       </div>
 
       {/* Top HUD Bar */}
-      <div className="pointer-events-none fixed top-2 right-2 left-2 z-30 flex items-start justify-between gap-2 sm:top-2.5 sm:right-3 sm:left-3">
+      <div className="cosmo-hud-topbar pointer-events-none fixed z-30 flex items-start justify-between gap-2">
         {/* Top-Left: Debug Telemetry, Planet Info & Chat Log */}
         <div className="pointer-events-auto flex max-w-[46vw] flex-col gap-1 sm:max-w-sm">
           {debugEnabled ? (
@@ -998,7 +1039,7 @@ export const GameView: React.FC<GameViewProps> = ({
 
           {/* Minetest Chat Log */}
           {chatLogEnabled && chatLog.length > 0 && activeModal === 'NONE' && (
-            <div className="pointer-events-none mt-0.5 flex flex-col gap-0.5 rounded-sm bg-black/45 px-2 py-1 text-[10px] leading-tight sm:text-[11px]">
+            <div className="cosmo-short-hide pointer-events-none mt-0.5 flex flex-col gap-0.5 rounded-sm bg-black/45 px-2 py-1 text-[10px] leading-tight sm:text-[11px]">
               {chatLog.slice(-5).map((entry) => (
                 <span
                   key={entry.id}
@@ -1144,7 +1185,7 @@ export const GameView: React.FC<GameViewProps> = ({
                 ref={minimapCanvasRef}
                 width={33}
                 height={33}
-                className="block h-[76px] w-[76px] sm:h-[96px] sm:w-[96px]"
+                className="cosmo-short-minimap block h-[72px] w-[72px] sm:h-[96px] sm:w-[96px]"
                 style={{ imageRendering: 'pixelated' }}
               />
               {/* Center Player Direction Arrow */}
@@ -1194,7 +1235,7 @@ export const GameView: React.FC<GameViewProps> = ({
       )}
 
       {/* Toast, Ammo HUD, Eat/Throw/Heal & Interact Prompts */}
-      <div className="pointer-events-none fixed bottom-16 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-20">
+      <div className="cosmo-toast-anchor pointer-events-none fixed left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5">
         {toast && (
           <div className="rounded-sm border border-white/30 bg-black/80 px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
             {toast}
@@ -1269,11 +1310,11 @@ export const GameView: React.FC<GameViewProps> = ({
       </div>
 
       {/* Mobile Touch Controls: Left Analog Joystick + Right Action Cluster (clear of bottom hotbar) */}
-      {touchOverlay && activeModal === 'NONE' && (
+      {touchOverlay && activeModal === 'NONE' && !needsLandscapeRotate && (
         <>
           <TouchJoystick onMove={handleJoystickMove} />
 
-          <div className="fixed right-3 bottom-[3.75rem] z-30 flex flex-col items-end gap-1.5 sm:right-4 sm:bottom-20 sm:gap-2">
+          <div className="cosmo-touch-right fixed z-30 flex flex-col items-end gap-1.5 sm:gap-2">
             {/* Contextual Combat / Throwable / Reload / Character Ability Row */}
             {(hud.isHeldThrowable || hud.isHeldBlaster || hud.isHeldSpecialUsable || hud.hasActiveAbility) && (
               <div className="flex items-center gap-1.5 sm:gap-2">
@@ -1285,7 +1326,7 @@ export const GameView: React.FC<GameViewProps> = ({
                       e.stopPropagation();
                       sessionRef.current?.triggerCharacterAbility();
                     }}
-                    className={`flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 bg-black/65 text-[9px] font-bold active:bg-violet-500/35 ${
+                    className={`cosmo-short-ctx-btn flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 bg-black/65 text-[9px] font-bold active:bg-violet-500/35 ${
                       (hud.abilityCooldownRemaining ?? 0) > 0
                         ? 'border-slate-500 text-slate-400'
                         : 'border-violet-400 text-violet-200'
@@ -1305,7 +1346,7 @@ export const GameView: React.FC<GameViewProps> = ({
                       e.stopPropagation();
                       sessionRef.current?.triggerThrow();
                     }}
-                    className="flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 border-amber-300/80 bg-black/65 text-[9px] font-bold text-amber-200 active:bg-amber-500/35"
+                    className="cosmo-short-ctx-btn flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 border-amber-300/80 bg-black/65 text-[9px] font-bold text-amber-200 active:bg-amber-500/35"
                   >
                     <Send className="h-4 w-4" />
                     THROW
@@ -1319,7 +1360,7 @@ export const GameView: React.FC<GameViewProps> = ({
                       e.stopPropagation();
                       sessionRef.current?.reloadWeapon();
                     }}
-                    className={`flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 bg-black/65 text-[9px] font-bold active:bg-cyan-500/35 ${
+                    className={`cosmo-short-ctx-btn flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 bg-black/65 text-[9px] font-bold active:bg-cyan-500/35 ${
                       hud.isReloading
                         ? 'border-amber-400 text-amber-300'
                         : 'border-cyan-300/80 text-cyan-200'
@@ -1337,7 +1378,7 @@ export const GameView: React.FC<GameViewProps> = ({
                       e.stopPropagation();
                       sessionRef.current?.useSpecialHeldItem();
                     }}
-                    className="flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 border-emerald-300/80 bg-black/65 text-[9px] font-bold text-emerald-200 active:bg-emerald-500/35"
+                    className="cosmo-short-ctx-btn flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 border-emerald-300/80 bg-black/65 text-[9px] font-bold text-emerald-200 active:bg-emerald-500/35"
                   >
                     <Heart className="h-4 w-4" />
                     HEAL
@@ -1359,7 +1400,7 @@ export const GameView: React.FC<GameViewProps> = ({
                   onPointerUp={() => sessionRef.current?.setFlyDownPressed(false)}
                   onPointerLeave={() => sessionRef.current?.setFlyDownPressed(false)}
                   onPointerCancel={() => sessionRef.current?.setFlyDownPressed(false)}
-                  className="flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 border-white/35 bg-black/55 text-[9px] font-bold text-white active:bg-white/25"
+                  className="cosmo-short-action-btn flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 border-white/35 bg-black/55 text-[9px] font-bold text-white active:bg-white/25"
                 >
                   <ArrowDown className="h-4 w-4" />
                   DOWN
@@ -1376,7 +1417,7 @@ export const GameView: React.FC<GameViewProps> = ({
                 onPointerUp={() => sessionRef.current?.setMiningHeld(false)}
                 onPointerLeave={() => sessionRef.current?.setMiningHeld(false)}
                 onPointerCancel={() => sessionRef.current?.setMiningHeld(false)}
-                className="flex h-12 w-12 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-rose-300/75 bg-black/60 text-[9px] font-bold text-rose-100 active:bg-rose-500/35"
+                className="cosmo-short-action-btn flex h-12 w-12 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-rose-300/75 bg-black/60 text-[9px] font-bold text-rose-100 active:bg-rose-500/35"
               >
                 {hud.isHeldBlaster ? (
                   <Crosshair className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -1391,7 +1432,7 @@ export const GameView: React.FC<GameViewProps> = ({
                 type="button"
                 aria-label="Throw, Place or Interact"
                 onClick={() => sessionRef.current?.triggerSecondaryAction()}
-                className="flex h-12 w-12 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-cyan-300/65 bg-black/60 text-[9px] font-bold text-cyan-100 active:bg-cyan-500/35"
+                className="cosmo-short-action-btn flex h-12 w-12 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-cyan-300/65 bg-black/60 text-[9px] font-bold text-cyan-100 active:bg-cyan-500/35"
               >
                 {hud.isHeldThrowable ? (
                   <Send className="h-4 w-4 sm:h-5 sm:w-5 text-amber-300" />
@@ -1410,7 +1451,7 @@ export const GameView: React.FC<GameViewProps> = ({
                 onPointerUp={() => sessionRef.current?.setJumpPressed(false)}
                 onPointerLeave={() => sessionRef.current?.setJumpPressed(false)}
                 onPointerCancel={() => sessionRef.current?.setJumpPressed(false)}
-                className="flex h-14 w-12 sm:h-16 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-white/50 bg-black/55 text-[9px] font-bold text-white active:bg-white/30"
+                className="cosmo-short-jump-btn flex h-14 w-12 sm:h-16 sm:w-14 flex-col items-center justify-center rounded-full border-2 border-white/50 bg-black/55 text-[9px] font-bold text-white active:bg-white/30"
               >
                 <ArrowUp className="h-5 w-5" />
                 {hud.flyMode || hud.noclipMode ? 'UP' : 'JUMP'}
@@ -1421,7 +1462,7 @@ export const GameView: React.FC<GameViewProps> = ({
       )}
 
       {/* Minetest-Style Bottom Hotbar (9 rectangular bevelled recessed slots + [...] inventory button) */}
-      <div className="fixed right-1 bottom-1.5 left-1 z-30 flex items-center justify-center">
+      <div className="cosmo-hud-hotbar fixed z-30 flex items-center justify-center">
         <div className="flex items-center gap-0.5 rounded-[2px] border border-[#0c0d10] bg-[#161920]/90 p-1 shadow-xl sm:gap-1 sm:p-1.5">
           {hotbarSlots.map((slot, idx) => {
             const active = selectedHotbar === idx;
@@ -1431,13 +1472,13 @@ export const GameView: React.FC<GameViewProps> = ({
                 type="button"
                 onClick={() => sessionRef.current?.selectHotbar(idx)}
                 title={slot.itemId ? itemById.get(slot.itemId)?.name || slot.itemId : `Slot ${idx + 1}`}
-                className={`relative flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-[2px] border-2 transition-colors ${
+                className={`cosmo-short-hotbar-slot relative flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-[2px] border-2 transition-colors ${
                   active
                     ? 'border-white bg-[#444c5c] shadow-[inset_0_0_0_1px_#ffffff]'
                     : 'border-t-[#0c0d10] border-l-[#0c0d10] border-b-[#555a66] border-r-[#555a66] bg-[#242831] hover:bg-[#313643]'
                 }`}
               >
-                {slot.itemId && <ItemIcon itemId={slot.itemId} className="h-6 w-6 sm:h-8 sm:w-8" />}
+                {slot.itemId && <ItemIcon itemId={slot.itemId} className="cosmo-short-hotbar-icon h-6 w-6 sm:h-8 sm:w-8" />}
                 {slot.count > 1 && (
                   <span className="pointer-events-none absolute right-0.5 bottom-0 text-[9px] sm:text-[11px] font-bold leading-none text-white drop-shadow-[0_1px_1px_#000]">
                     {slot.count}
@@ -1452,7 +1493,7 @@ export const GameView: React.FC<GameViewProps> = ({
             onClick={() => setActiveModal('INVENTORY')}
             title="Open Inventory (Tab / I)"
             aria-label="Open Inventory"
-            className="flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-[2px] border-2 border-t-[#555a66] border-l-[#555a66] border-b-[#0c0d10] border-r-[#0c0d10] bg-[#2d323e] text-xs font-extrabold tracking-widest text-white hover:bg-[#3a4152]"
+            className="cosmo-short-hotbar-slot flex h-8 w-8 sm:h-11 sm:w-11 items-center justify-center rounded-[2px] border-2 border-t-[#555a66] border-l-[#555a66] border-b-[#0c0d10] border-r-[#0c0d10] bg-[#2d323e] text-xs font-extrabold tracking-widest text-white hover:bg-[#3a4152]"
           >
             ...
           </button>
@@ -1516,6 +1557,49 @@ export const GameView: React.FC<GameViewProps> = ({
           <p className="mt-1 text-xs text-slate-400">
             Loading independent planetary terrain, chunks & entities
           </p>
+        </div>
+      )}
+
+      {/* Mobile Portrait Rotation Prompt (auto-hides on Landscape; never shown on Desktop) */}
+      {needsLandscapeRotate && (
+        <div
+          data-testid="rotate_landscape_overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rotate Device to Landscape"
+          className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-[#18202B] px-6 py-8 text-center text-white"
+        >
+          <div className="flex max-w-sm flex-col items-center border border-[#0A0B0D] bg-[#2D3846] p-6 shadow-2xl">
+            <div className="mb-4 flex h-16 w-24 items-center justify-center border-2 border-[#6DA4D9] bg-[#14181F]">
+              <RotateCw className="h-9 w-9 animate-pulse text-[#9CD0FF]" />
+            </div>
+            <h2 className="text-base font-bold text-white">
+              Rotate your device to Landscape to play Cosmo Block.
+            </h2>
+            <p className="mt-2 text-xs text-[#C2CBD6]">
+              Gameplay controls and 3D viewport resize automatically once your screen turns horizontally.
+            </p>
+            <div className="mt-5 flex w-full flex-col gap-2">
+              <button
+                type="button"
+                data-testid="retry_landscape_button"
+                onClick={() => void requestLandscapeGameplay()}
+                className="min-h-[44px] w-full border border-[#1B1E23] bg-[#345675] px-4 text-xs font-semibold text-white hover:bg-[#3F678B]"
+                style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)' }}
+              >
+                Enter Fullscreen & Landscape
+              </button>
+              <button
+                type="button"
+                data-testid="rotate_overlay_menu_button"
+                onClick={() => void handleSaveAndMenu()}
+                className="min-h-[44px] w-full border border-[#1B1E23] bg-[#3E4249] px-4 text-xs text-[#E2E8F0] hover:bg-[#494E57]"
+                style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)' }}
+              >
+                Back to Main Menu
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

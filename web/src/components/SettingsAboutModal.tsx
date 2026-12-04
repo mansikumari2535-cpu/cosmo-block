@@ -39,7 +39,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ profile, onSave, o
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-[#24325C] bg-[#0B1126] shadow-2xl">
+      <div className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-2xl border border-[#24325C] bg-[#0B1126] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#24325C] px-4 py-3">
           <div className="flex items-center gap-2">
             <Sliders className="h-5 w-5 text-cyan-400" />
@@ -196,7 +196,7 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
       if (e.target === e.currentTarget) onClose();
     }}
   >
-    <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-[#24325C] bg-[#0B1126] shadow-2xl">
+    <div className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-2xl border border-[#24325C] bg-[#0B1126] shadow-2xl">
       <div className="flex items-center justify-between border-b border-[#24325C] px-4 py-3">
         <div className="flex items-center gap-2">
           <Info className="h-5 w-5 text-cyan-400" />

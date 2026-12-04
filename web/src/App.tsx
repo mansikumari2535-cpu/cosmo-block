@@ -3,6 +3,7 @@ import { cosmoApi, type AuthPayload, type WorldDeltaPayload } from './api/client
 import { AuthScreen } from './components/AuthScreen';
 import { GameView } from './components/GameView';
 import { MainMenu } from './components/MainMenu';
+import { exitLandscapeGameplay, requestLandscapeGameplay } from './utils/orientation';
 import type { CommanderProfileApi, GraphicsQuality, SavedWorldMeta } from './types/cosmo';
 
 type AppScreen = 'LOADING' | 'AUTH' | 'MENU' | 'GAME';
@@ -148,6 +149,7 @@ export const App: React.FC = () => {
   );
 
   const handleLogout = useCallback(async () => {
+    exitLandscapeGameplay();
     await cosmoApi.logout();
     setProfile(null);
     setSavedWorlds([]);
@@ -174,6 +176,8 @@ export const App: React.FC = () => {
   const handlePlayWorld = useCallback(
     async (worldId: string, mode: 'SURVIVAL' | 'CREATIVE', overridePlanetId?: string) => {
       if (!profile || launching) return;
+      // Trigger fullscreen & landscape orientation lock synchronously inside the Play click gesture
+      void requestLandscapeGameplay();
       setLaunching(true);
       try {
         const targetMeta = savedWorlds.find((w) => w.worldId === worldId);
@@ -215,6 +219,10 @@ export const App: React.FC = () => {
       launchImmediately: boolean;
     }) => {
       if (!profile || launching) return;
+      if (input.launchImmediately) {
+        // Trigger fullscreen & landscape orientation lock synchronously inside Create & Play click gesture
+        void requestLandscapeGameplay();
+      }
       const planetId = input.planetId || 'earth';
       const localFallbackSeed = resolveOptionalSeed(input.optionalSeed, Date.now() ^ savedWorlds.length);
       let created: SavedWorldMeta;
@@ -286,7 +294,7 @@ export const App: React.FC = () => {
 
   if (screen === 'LOADING' || launching) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#232C37] text-slate-200">
+      <div className="flex h-[100dvh] w-screen flex-col items-center justify-center bg-[#232C37] text-slate-200">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#6DA4D9] border-t-transparent" />
         <p className="mt-4 text-sm font-semibold tracking-wider text-slate-100">
           {launching ? 'Loading World...' : 'Initializing Cosmo Block...'}
@@ -306,6 +314,7 @@ export const App: React.FC = () => {
         initialWorld={activeWorld}
         onProfileSync={(next) => setProfile(next)}
         onExitToMenu={(latest) => {
+          exitLandscapeGameplay();
           setProfile(latest);
           setActiveWorld(null);
           void loadWorldsForProfile(latest);
