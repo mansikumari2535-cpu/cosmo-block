@@ -78,7 +78,8 @@ fun CosmoGLView(
                                 movedTooFar = true
                                 mainHandler.removeCallbacks(holdMineRunnable)
                             }
-                            simulation.addLookDelta(nx - lastX, ny - lastY)
+                            val sens = simulation.profile.lookSensitivity.coerceIn(0.25f, 3.0f)
+                            simulation.addLookDelta((nx - lastX) * sens, (ny - lastY) * sens)
                             lastX = nx
                             lastY = ny
                         }

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.audio.CosmoAudioEngine
 import com.example.data.ArmorSlot
 import com.example.data.BlockType
+import com.example.data.CharacterAbilityType
+import com.example.data.CharacterCatalog
 import com.example.data.CommanderProfile
 import com.example.data.CosmoRepository
 import com.example.data.CraftingRecipe
@@ -13,6 +15,7 @@ import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.InventorySlot
 import com.example.data.ItemCategory
+import com.example.data.SavedWorldSummary
 import com.example.data.ToolType
 import com.example.data.UpgradeTrack
 import com.example.engine.GameSimulation
@@ -116,11 +119,20 @@ class CosmoViewModel(
     private val _chatMessages = MutableStateFlow(listOf("[Cosmo] Ready! Type /help for commands."))
     val chatMessages: StateFlow<List<String>> = _chatMessages.asStateFlow()
 
+    private val _savedWorlds = MutableStateFlow<List<SavedWorldSummary>>(emptyList())
+    val savedWorlds: StateFlow<List<SavedWorldSummary>> = _savedWorlds.asStateFlow()
+
+    private val _selectedWorldId = MutableStateFlow("default")
+    val selectedWorldId: StateFlow<String> = _selectedWorldId.asStateFlow()
+
     @Volatile
     private var launchTargetPlanetId: String? = null
 
     @Volatile
     private var launchModeOverride: GameMode? = null
+
+    @Volatile
+    private var activeLoadedWorldId: String = "default"
 
     private val worldLoadMutex = Mutex()
     private var initialWorld = PlanetWorld(GameCatalog.getPlanet("earth"), 133742L)
@@ -277,10 +289,20 @@ class CosmoViewModel(
             try {
                 val ensured = repository.ensureProfileExists(accountId, username)
                 ensured.onSuccess { loaded ->
+                    val worlds = repository.listSavedWorlds(accountId).getOrDefault(emptyList())
+                    _savedWorlds.value = worlds
+                    val initialSelectedWorld = worlds.firstOrNull()
+                    val resolvedWorldId = initialSelectedWorld?.worldId ?: "default"
+                    _selectedWorldId.value = resolvedWorldId
+
                     val modeOverride = launchModeOverride
-                    val resolvedPlanetId = launchTargetPlanetId ?: loaded.activePlanetId.ifBlank { "earth" }
-                    val resolvedMode = modeOverride?.name ?: loaded.gameMode
-                    val resolvedUnlocked = if (modeOverride == GameMode.CREATIVE) {
+                    val resolvedPlanetId = launchTargetPlanetId
+                        ?: initialSelectedWorld?.activePlanetId?.ifBlank { "earth" }
+                        ?: loaded.activePlanetId.ifBlank { "earth" }
+                    val resolvedMode = modeOverride?.name
+                        ?: initialSelectedWorld?.gameMode
+                        ?: loaded.gameMode
+                    val resolvedUnlocked = if (modeOverride == GameMode.CREATIVE || resolvedMode == GameMode.CREATIVE.name) {
                         GameCatalog.planets.map { it.id }
                     } else {
                         loaded.unlockedPlanets.ifEmpty { listOf("earth") }
@@ -295,7 +317,8 @@ class CosmoViewModel(
                     }
                     _profile.value = effective
                     applyProfileToSimulation(effective)
-                    loadPlanetWorld(resolvedPlanetId)
+                    audio.setVolumes(effective.musicVolume, effective.sfxVolume, effective.musicEnabled, effective.sfxEnabled)
+                    loadPlanetWorld(resolvedPlanetId, resolvedWorldId)
                 }
             } finally {
                 _isLoadingWorld.value = false
@@ -347,8 +370,83 @@ class CosmoViewModel(
         _hud.value = snapshot
     }
 
-    fun startPlay(mode: GameMode, targetPlanetId: String? = null) {
+    fun selectWorld(worldId: String) {
+        _selectedWorldId.value = worldId
+        val target = _savedWorlds.value.firstOrNull { it.worldId == worldId } ?: return
         val current = _profile.value
+        val mode = if (target.gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL
+        val unlocked = if (mode == GameMode.CREATIVE) {
+            GameCatalog.planets.map { it.id }
+        } else {
+            current.unlockedPlanets.ifEmpty { listOf("earth") }
+        }
+        val next = current.copy(
+            gameMode = mode.name,
+            activePlanetId = target.activePlanetId.ifBlank { "earth" },
+            unlockedPlanets = unlocked
+        )
+        _profile.value = next
+        applyProfileToSimulation(next)
+    }
+
+    fun playSavedWorld(worldId: String, mode: GameMode, overridePlanetId: String? = null) {
+        _selectedWorldId.value = worldId
+        val targetWorld = _savedWorlds.value.firstOrNull { it.worldId == worldId }
+        val resolvedPlanet = overridePlanetId?.takeIf { id -> GameCatalog.planets.any { it.id == id } }
+            ?: targetWorld?.activePlanetId?.takeIf { id -> GameCatalog.planets.any { it.id == id } }
+            ?: "earth"
+        startPlay(mode, resolvedPlanet, worldId)
+    }
+
+    fun createAndSaveWorld(
+        worldName: String,
+        mode: GameMode,
+        optionalSeed: String?,
+        planetId: String = "earth",
+        launchImmediately: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val result = repository.createSavedWorld(
+                accountId = accountId,
+                name = worldName,
+                gameMode = mode.name,
+                optionalSeedText = optionalSeed,
+                planetId = planetId
+            )
+            result.onSuccess { created ->
+                val list = repository.listSavedWorlds(accountId).getOrDefault(emptyList())
+                _savedWorlds.value = list
+                _selectedWorldId.value = created.worldId
+                showToast("Saved world '${created.name}'!")
+                if (launchImmediately) {
+                    startPlay(mode, created.activePlanetId, created.worldId)
+                }
+            }.onFailure {
+                showToast("Failed to create world.")
+            }
+        }
+    }
+
+    fun deleteSavedWorld(worldId: String) {
+        viewModelScope.launch {
+            if (_savedWorlds.value.size <= 1) {
+                showToast("Keep at least one world in your list.")
+                return@launch
+            }
+            repository.deleteSavedWorld(accountId, worldId)
+            val remaining = repository.listSavedWorlds(accountId).getOrDefault(emptyList())
+            _savedWorlds.value = remaining
+            if (_selectedWorldId.value == worldId) {
+                remaining.firstOrNull()?.let { selectWorld(it.worldId) }
+            }
+            showToast("World removed.")
+        }
+    }
+
+    fun startPlay(mode: GameMode, targetPlanetId: String? = null, worldIdOverride: String? = null) {
+        val current = _profile.value
+        val targetWorldId = (worldIdOverride ?: _selectedWorldId.value).ifBlank { "default" }
+        _selectedWorldId.value = targetWorldId
         val resolvedPlanetId = targetPlanetId?.takeIf { id -> GameCatalog.planets.any { it.id == id } }
             ?: current.activePlanetId.ifBlank { "earth" }
         launchTargetPlanetId = resolvedPlanetId
@@ -364,21 +462,25 @@ class CosmoViewModel(
             activePlanetId = resolvedPlanetId,
             unlockedPlanets = updatedUnlocked
         )
-        val needWorldSwitch = resolvedPlanetId != simulation.world.planet.id || _isLoadingWorld.value
+        val needWorldSwitch = resolvedPlanetId != simulation.world.planet.id ||
+            targetWorldId != activeLoadedWorldId ||
+            _isLoadingWorld.value
         _profile.value = next
         applyProfileToSimulation(next)
         simulation.flyMode = (mode == GameMode.CREATIVE)
         _screen.value = AppScreen.GAMEPLAY
-        audio.setSettings(next.musicEnabled, next.sfxEnabled)
+        audio.setVolumes(next.musicVolume, next.sfxVolume, next.musicEnabled, next.sfxEnabled)
         audio.startAmbientMusic()
         profileDirty = true
 
         viewModelScope.launch {
+            repository.updateSavedWorldState(accountId, targetWorldId, resolvedPlanetId, mode.name)
+            _savedWorlds.value = repository.listSavedWorlds(accountId).getOrDefault(_savedWorlds.value)
             if (needWorldSwitch) {
                 _isLoadingWorld.value = true
                 try {
                     flushPendingSaves()
-                    loadPlanetWorld(resolvedPlanetId)
+                    loadPlanetWorld(resolvedPlanetId, targetWorldId)
                     flushPendingSaves()
                 } finally {
                     _isLoadingWorld.value = false
@@ -387,6 +489,136 @@ class CosmoViewModel(
                 flushPendingSaves()
             }
         }
+    }
+
+    fun startNewGame(mode: GameMode) {
+        val prev = _profile.value
+        val freshSeed = (System.currentTimeMillis() xor (accountId * 7919L)) and 0x7FFFFFFFL
+        val unlockedWorlds = if (mode == GameMode.CREATIVE) {
+            GameCatalog.planets.map { it.id }
+        } else {
+            listOf("earth")
+        }
+        val baseFresh = CommanderProfile(
+            accountId = accountId,
+            commanderName = prev.commanderName,
+            gameMode = mode.name,
+            activePlanetId = "earth",
+            unlockedPlanets = unlockedWorlds,
+            musicEnabled = prev.musicEnabled,
+            sfxEnabled = prev.sfxEnabled,
+            thirdPersonCamera = prev.thirdPersonCamera,
+            selectedCharacterId = prev.selectedCharacterId,
+            unlockedCharacters = (CharacterCatalog.STARTER_IDS + prev.unlockedCharacters).distinct(),
+            graphicsQuality = prev.graphicsQuality,
+            musicVolume = prev.musicVolume,
+            sfxVolume = prev.sfxVolume,
+            lookSensitivity = prev.lookSensitivity,
+            touchControlsEnabled = prev.touchControlsEnabled
+        )
+        val maxHp = baseFresh.effectiveMaxHealth()
+        val fresh = baseFresh.copy(maxHealth = maxHp, health = maxHp)
+
+        val targetWorldId = _selectedWorldId.value.ifBlank { "default" }
+        launchTargetPlanetId = "earth"
+        launchModeOverride = mode
+        _profile.value = fresh
+        _selectedHotbarIndex.value = 0
+        applyProfileToSimulation(fresh)
+        simulation.flyMode = (mode == GameMode.CREATIVE)
+        _screen.value = AppScreen.GAMEPLAY
+        audio.setVolumes(fresh.musicVolume, fresh.sfxVolume, fresh.musicEnabled, fresh.sfxEnabled)
+        audio.startAmbientMusic()
+        profileDirty = true
+        worldDirty = false
+
+        viewModelScope.launch {
+            _isLoadingWorld.value = true
+            try {
+                repository.updateProfile(accountId, fresh)
+                repository.savePlanetDelta(accountId, "earth", freshSeed, emptyMap(), targetWorldId)
+                repository.updateSavedWorldState(accountId, targetWorldId, "earth", mode.name)
+                _savedWorlds.value = repository.listSavedWorlds(accountId).getOrDefault(_savedWorlds.value)
+                activeLoadedWorldId = targetWorldId
+                val earth = GameCatalog.getPlanet("earth")
+                val freshWorld = withContext(Dispatchers.Default) {
+                    PlanetWorld(earth, freshSeed, emptyMap())
+                }
+                simulation.switchWorld(freshWorld)
+                showToast("New ${mode.name.lowercase().replaceFirstChar { it.uppercase() }} world created!")
+            } finally {
+                _isLoadingWorld.value = false
+            }
+        }
+    }
+
+    fun selectCharacter(characterId: String) {
+        val current = _profile.value
+        val ch = CharacterCatalog.getById(characterId)
+        val isCreative = current.gameMode == GameMode.CREATIVE.name
+        val unlockedSet = (current.unlockedCharacters + CharacterCatalog.STARTER_IDS).toSet()
+        if (!isCreative && !ch.starterUnlocked && ch.id !in unlockedSet) {
+            val prog = ch.progressProvider(current)
+            showToast("Locked: ${prog.requirementLabel} (${prog.current}/${prog.target})")
+            return
+        }
+        val nextUnlocked = if (ch.id in current.unlockedCharacters) {
+            current.unlockedCharacters
+        } else {
+            (current.unlockedCharacters + ch.id).distinct()
+        }
+        val withChar = current.copy(
+            selectedCharacterId = ch.id,
+            unlockedCharacters = nextUnlocked
+        )
+        val newMaxHp = withChar.effectiveMaxHealth()
+        val updated = withChar.copy(
+            maxHealth = newMaxHp,
+            health = withChar.health.coerceIn(1L, newMaxHp)
+        )
+        _profile.value = updated
+        applyProfileToSimulation(updated)
+        audio.playCraft()
+        showToast("Selected ${ch.name} — ${ch.title}!")
+        profileDirty = true
+        saveProfileNow()
+    }
+
+    fun triggerCharacterAbility() {
+        simulation.triggerCharacterAbility()
+    }
+
+    fun updateSettings(
+        graphicsQuality: String,
+        musicVolume: Float,
+        sfxVolume: Float,
+        lookSensitivity: Float,
+        touchControlsEnabled: Boolean,
+        thirdPersonCamera: Boolean
+    ) {
+        val cleanQuality = when (graphicsQuality.uppercase()) {
+            "LOW", "MEDIUM", "HIGH" -> graphicsQuality.uppercase()
+            else -> "MEDIUM"
+        }
+        val cleanMusic = musicVolume.coerceIn(0f, 1f)
+        val cleanSfx = sfxVolume.coerceIn(0f, 1f)
+        val cleanSens = lookSensitivity.coerceIn(0.25f, 3.0f)
+        val updated = _profile.value.copy(
+            graphicsQuality = cleanQuality,
+            musicVolume = cleanMusic,
+            sfxVolume = cleanSfx,
+            musicEnabled = cleanMusic > 0.01f,
+            sfxEnabled = cleanSfx > 0.01f,
+            lookSensitivity = cleanSens,
+            touchControlsEnabled = touchControlsEnabled,
+            thirdPersonCamera = thirdPersonCamera
+        )
+        _profile.value = updated
+        applyProfileToSimulation(updated)
+        audio.setVolumes(cleanMusic, cleanSfx, updated.musicEnabled, updated.sfxEnabled)
+        profileDirty = true
+        saveProfileNow()
+        showToast("Settings saved!")
     }
 
     fun returnToMainMenu() {
@@ -708,11 +940,23 @@ class CosmoViewModel(
             p = p.addItem(recipe.resultItemId, recipe.resultCount)
         }
 
-        p = awardXpAndCheckMissions(p, 20L)
+        val isAtomScientist = p.activeCharacter().abilityType == CharacterAbilityType.CRAFTING_SAVINGS
+        var refundedItems = 0
+        if (!isCreative && isAtomScientist && recipe.ingredients.isNotEmpty()) {
+            val firstIng = recipe.ingredients.entries.firstOrNull()
+            if (firstIng != null && firstIng.value >= 2 && kotlin.random.Random.nextFloat() < 0.30f) {
+                p = p.addItem(firstIng.key, 1)
+                refundedItems = 1
+            }
+        }
+
+        val bonusXp = if (isAtomScientist) 30L else 20L
+        p = awardXpAndCheckMissions(p, bonusXp)
         _profile.value = p
         applyProfileToSimulation(p)
         audio.playCraft()
-        showToast("Crafted ${resultItem?.name ?: recipe.resultItemId} x${recipe.resultCount}!")
+        val perkNote = if (refundedItems > 0) " (+Lab Refund!)" else ""
+        showToast("Crafted ${resultItem?.name ?: recipe.resultItemId} x${recipe.resultCount}!$perkNote")
         profileDirty = true
         saveProfileNow()
     }
@@ -918,17 +1162,20 @@ class CosmoViewModel(
             showToast("Hunger & Health are already full!")
             return
         }
-        val newHunger = (p.hunger + item.foodRestore).coerceIn(0L, 20L)
-        val newHealth = (p.health + item.healRestore).coerceIn(1L, maxHp)
+        val isTerra = p.activeCharacter().abilityType == CharacterAbilityType.NATURE_HARVEST
+        val extraFood = if (isTerra) 2 else 0
+        val extraHeal = if (isTerra) 2 else 0
+        val newHunger = (p.hunger + item.foodRestore + extraFood).coerceIn(0L, 20L)
+        val newHealth = (p.health + item.healRestore + extraHeal).coerceIn(1L, maxHp)
         var next = if (p.gameMode == GameMode.CREATIVE.name) p else p.consumeFromSlot(slotIdx, 1)
         next = next.copy(hunger = newHunger, maxHealth = maxHp, health = newHealth)
         _profile.value = next
         simulation.hunger = newHunger.toInt()
-        simulation.maxHealth = maxHp.toInt().coerceIn(20, 40)
+        simulation.maxHealth = maxHp.toInt().coerceIn(20, 48)
         simulation.health = newHealth.toInt()
         syncHeldItemToSimulation(next, slotIdx)
         audio.playCraft()
-        showToast("Ate ${item.name} (+${item.foodRestore} Hunger)")
+        showToast("Ate ${item.name} (+${item.foodRestore + extraFood} Hunger)")
         profileDirty = true
     }
 
@@ -953,7 +1200,7 @@ class CosmoViewModel(
         _profile.value = next
         simulation.profile = next
         simulation.hunger = newHunger.toInt()
-        simulation.maxHealth = maxHp.toInt().coerceIn(20, 40)
+        simulation.maxHealth = maxHp.toInt().coerceIn(20, 48)
         simulation.health = newHealth.toInt()
         syncHeldItemToSimulation(next, slotIdx)
         audio.playCraft()
@@ -1203,16 +1450,22 @@ class CosmoViewModel(
     }
 
     fun toggleMusic() {
-        val next = !_profile.value.musicEnabled
-        _profile.value = _profile.value.copy(musicEnabled = next)
-        audio.setSettings(next, _profile.value.sfxEnabled)
+        val p = _profile.value
+        val next = !p.musicEnabled
+        val nextVol = if (next && p.musicVolume <= 0.01f) 0.70f else p.musicVolume
+        val updated = p.copy(musicEnabled = next, musicVolume = nextVol)
+        _profile.value = updated
+        audio.setVolumes(updated.musicVolume, updated.sfxVolume, updated.musicEnabled, updated.sfxEnabled)
         profileDirty = true
     }
 
     fun toggleSfx() {
-        val next = !_profile.value.sfxEnabled
-        _profile.value = _profile.value.copy(sfxEnabled = next)
-        audio.setSettings(_profile.value.musicEnabled, next)
+        val p = _profile.value
+        val next = !p.sfxEnabled
+        val nextVol = if (next && p.sfxVolume <= 0.01f) 0.85f else p.sfxVolume
+        val updated = p.copy(sfxEnabled = next, sfxVolume = nextVol)
+        _profile.value = updated
+        audio.setVolumes(updated.musicVolume, updated.sfxVolume, updated.musicEnabled, updated.sfxEnabled)
         profileDirty = true
     }
 
@@ -1284,18 +1537,26 @@ class CosmoViewModel(
         if ("boss_end" in base.defeatedBosses) achievements.add("Free the End")
         if ("boss_sun" in base.defeatedBosses) achievements.add("Solar Sovereign")
 
-        return base.copy(
+        val updatedProfile = base.copy(
             xp = finalXp,
             level = finalLevel,
             completedMissions = completed.toList(),
             unlockedAchievements = achievements.toList()
         )
+        val beforeUnlocks = updatedProfile.unlockedCharacters.toSet()
+        val evaluated = updatedProfile.withEvaluatedCharacterUnlocks()
+        val newlyUnlocked = evaluated.unlockedCharacters.filter { it !in beforeUnlocks }
+        for (newCharId in newlyUnlocked) {
+            val ch = CharacterCatalog.getById(newCharId)
+            showToast("Character Unlocked: ${ch.name} - ${ch.title}!")
+        }
+        return evaluated
     }
 
     private fun applyProfileToSimulation(p: CommanderProfile) {
         simulation.profile = p
         val suit = GameCatalog.getItem(p.equippedSuitId)
-        val maxHp = p.effectiveMaxHealth().toInt().coerceIn(20, 40)
+        val maxHp = p.effectiveMaxHealth().toInt().coerceIn(20, 48)
         simulation.gameMode = if (p.gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL
         simulation.maxHealth = maxHp
         simulation.health = p.health.toInt().coerceIn(1, maxHp)
@@ -1309,15 +1570,19 @@ class CosmoViewModel(
         syncHeldItemToSimulation(p, _selectedHotbarIndex.value)
     }
 
-    private suspend fun loadPlanetWorld(planetId: String) = worldLoadMutex.withLock {
+    private suspend fun loadPlanetWorld(
+        planetId: String,
+        worldId: String = _selectedWorldId.value.ifBlank { "default" }
+    ) = worldLoadMutex.withLock {
         val planet = GameCatalog.getPlanet(planetId)
-        val deltaResult = repository.loadPlanetDelta(accountId, planetId)
+        val deltaResult = repository.loadPlanetDelta(accountId, planetId, worldId)
         val delta = deltaResult.getOrNull()
         val seed = delta?.seed ?: ((planetId.hashCode().toLong() and 0x7FFFFFFFL) + 1337L)
         val deltas = delta?.deltas ?: emptyMap()
         val world = withContext(Dispatchers.Default) {
             PlanetWorld(planet, seed, deltas)
         }
+        activeLoadedWorldId = worldId
         simulation.switchWorld(world)
     }
 
@@ -1341,7 +1606,9 @@ class CosmoViewModel(
         if (worldDirty) {
             worldDirty = false
             val w = simulation.world
-            repository.savePlanetDelta(accountId, w.planet.id, w.seed, w.deltas)
+            val targetWorldId = activeLoadedWorldId.ifBlank { "default" }
+            repository.savePlanetDelta(accountId, w.planet.id, w.seed, w.deltas, targetWorldId)
+            repository.updateSavedWorldState(accountId, targetWorldId, w.planet.id, _profile.value.gameMode)
         }
     }
 

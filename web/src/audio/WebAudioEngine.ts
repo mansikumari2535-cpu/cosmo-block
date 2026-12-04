@@ -2,6 +2,8 @@ export class WebAudioEngine {
   private ctx: AudioContext | null = null;
   private musicEnabled = true;
   private sfxEnabled = true;
+  private musicVolume = 0.7;
+  private sfxVolume = 0.85;
   private planetOrder = 0;
   private bossActive = false;
   private musicInterval: number | null = null;
@@ -27,7 +29,19 @@ export class WebAudioEngine {
   public setSettings(music: boolean, sfx: boolean) {
     this.musicEnabled = music;
     this.sfxEnabled = sfx;
-    if (!music) {
+    if (!music || this.musicVolume <= 0.01) {
+      this.stopAmbientMusic();
+    } else {
+      this.startAmbientMusic();
+    }
+  }
+
+  public setVolumes(musicVol: number, sfxVol: number, musicEnabled?: boolean, sfxEnabled?: boolean) {
+    this.musicVolume = Math.max(0, Math.min(1, musicVol));
+    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    if (typeof musicEnabled === 'boolean') this.musicEnabled = musicEnabled;
+    if (typeof sfxEnabled === 'boolean') this.sfxEnabled = sfxEnabled;
+    if (!this.musicEnabled || this.musicVolume <= 0.01) {
       this.stopAmbientMusic();
     } else {
       this.startAmbientMusic();
@@ -40,7 +54,7 @@ export class WebAudioEngine {
   }
 
   public startAmbientMusic() {
-    if (!this.musicEnabled || this.musicInterval !== null || typeof window === 'undefined') return;
+    if (!this.musicEnabled || this.musicVolume <= 0.01 || this.musicInterval !== null || typeof window === 'undefined') return;
     this.ensureContext();
     const scales: number[][] = [
       [261.63, 293.66, 329.63, 392.0, 440.0, 523.25], // Earth calm pentatonic
@@ -51,7 +65,7 @@ export class WebAudioEngine {
       [293.66, 369.99, 440.0, 554.37, 587.33, 739.99], // Sun radiant
     ];
     this.musicInterval = window.setInterval(() => {
-      if (!this.musicEnabled) return;
+      if (!this.musicEnabled || this.musicVolume <= 0.01) return;
       const ctx = this.ctx;
       if (!ctx || ctx.state !== 'running') return;
       const scale = scales[this.planetOrder % scales.length];
@@ -59,10 +73,11 @@ export class WebAudioEngine {
       this.stepIdx++;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
+      const peakGain = Math.max(0.002, 0.045 * this.musicVolume);
       osc.type = this.bossActive ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(baseFreq * (this.bossActive ? 0.5 : 1), ctx.currentTime);
       gain.gain.setValueAtTime(0.001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.032, ctx.currentTime + 0.12);
+      gain.gain.exponentialRampToValueAtTime(peakGain, ctx.currentTime + 0.12);
       gain.gain.exponentialRampToValueAtTime(0.0005, ctx.currentTime + 1.15);
       osc.connect(gain).connect(ctx.destination);
       osc.start();
@@ -78,7 +93,7 @@ export class WebAudioEngine {
   }
 
   private playTone(freqStart: number, freqEnd: number, duration: number, type: OscillatorType, vol: number) {
-    if (!this.sfxEnabled) return;
+    if (!this.sfxEnabled || this.sfxVolume <= 0.01) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -87,7 +102,7 @@ export class WebAudioEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(freqStart, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), now + duration);
-    gain.gain.setValueAtTime(vol, now);
+    gain.gain.setValueAtTime(Math.max(0.001, vol * this.sfxVolume), now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);

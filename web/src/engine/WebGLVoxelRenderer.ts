@@ -1,6 +1,6 @@
 import { WebGameSession } from 'cosmo-shared';
 import { cosmoBridge } from '../bridge/sharedBridge';
-import type { AtmosphereState } from '../types/cosmo';
+import type { AtmosphereState, GraphicsQuality } from '../types/cosmo';
 
 interface GpuChunk {
   opaqueVbo: WebGLBuffer | null;
@@ -519,7 +519,9 @@ export class WebGLVoxelRenderer {
     dayTimeNormalized: number,
     miningProgress: number,
     width: number,
-    height: number
+    height: number,
+    ambientVisionBoost = 0,
+    graphicsQuality: GraphicsQuality = 'MEDIUM'
   ) {
     const gl = this.gl;
     gl.viewport(0, 0, width, height);
@@ -530,29 +532,42 @@ export class WebGLVoxelRenderer {
     const camPos = session.getCameraPos();
     const pid = session.getActivePlanetId();
 
-    gl.clearColor(atmos.fog[0], atmos.fog[1], atmos.fog[2], 1);
+    const qualityFogMul = graphicsQuality === 'LOW' ? 1.42 : graphicsQuality === 'HIGH' ? 0.72 : 1.0;
+    const effFogDensity = atmos.fogDensity * qualityFogMul;
+    const vBoost = Math.max(0, Math.min(0.45, ambientVisionBoost));
+    const effAtmos: AtmosphereState = {
+      ...atmos,
+      fogDensity: effFogDensity,
+      ambient: [
+        Math.min(1.25, atmos.ambient[0] + vBoost),
+        Math.min(1.25, atmos.ambient[1] + vBoost),
+        Math.min(1.25, atmos.ambient[2] + vBoost),
+      ],
+    };
+
+    gl.clearColor(effAtmos.fog[0], effAtmos.fog[1], effAtmos.fog[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     // 1. Skybox + Stars + Celestial bodies
-    this.renderSkyPass(vpMatrix, camPos, atmos, dayTimeNormalized, pid);
+    this.renderSkyPass(vpMatrix, camPos, effAtmos, dayTimeNormalized, pid);
 
     // 2. Opaque Voxels
-    this.renderTerrainPass(vpMatrix, camPos, atmos, false);
+    this.renderTerrainPass(vpMatrix, camPos, effAtmos, false);
 
-    // 3. Mobs, Bosses, Steve, TNT, Projectiles, Particles
-    this.renderEntitiesPass(session, vpMatrix, atmos);
+    // 3. Mobs, Bosses, Active Character, TNT, Projectiles, Particles
+    this.renderEntitiesPass(session, vpMatrix, effAtmos);
 
     // 4. Translucent Water/Ice/Glass
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
-    this.renderTerrainPass(vpMatrix, camPos, atmos, true);
+    this.renderTerrainPass(vpMatrix, camPos, effAtmos, true);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
 
     // 5. Target Wireframe + First Person Held Item
     this.renderTargetWireframe(session, vpMatrix, miningProgress);
-    this.renderFirstPersonParts(session, projMatrix, atmos);
+    this.renderFirstPersonParts(session, projMatrix, effAtmos);
   }
 
   private renderSkyPass(

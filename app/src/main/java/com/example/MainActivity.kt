@@ -131,6 +131,8 @@ private fun CosmoAuthenticatedRoot(
     val context = LocalContext.current
     val screen by viewModel.screen.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
+    val savedWorlds by viewModel.savedWorlds.collectAsStateWithLifecycle()
+    val selectedWorldId by viewModel.selectedWorldId.collectAsStateWithLifecycle()
 
     DisposableEffect(screen, context) {
         val activity = context.findActivity()
@@ -151,9 +153,16 @@ private fun CosmoAuthenticatedRoot(
     when (screen) {
         AppScreen.MAIN_MENU -> MainMenuScreen(
             profile = profile,
-            onPlay = { mode, planetId -> viewModel.startPlay(mode, planetId) },
-            onToggleMusic = viewModel::toggleMusic,
-            onToggleSfx = viewModel::toggleSfx,
+            savedWorlds = savedWorlds,
+            selectedWorldId = selectedWorldId,
+            onSelectWorld = viewModel::selectWorld,
+            onPlayWorld = { worldId, mode, planetId -> viewModel.playSavedWorld(worldId, mode, planetId) },
+            onCreateWorld = { name, mode, optionalSeed, planetId, launch ->
+                viewModel.createAndSaveWorld(name, mode, optionalSeed, planetId, launch)
+            },
+            onDeleteWorld = viewModel::deleteSavedWorld,
+            onSelectCharacter = viewModel::selectCharacter,
+            onSaveSettings = viewModel::updateSettings,
             onLogout = { onLogoutRequested(viewModel) }
         )
         AppScreen.GAMEPLAY -> GameScreen(viewModel = viewModel)

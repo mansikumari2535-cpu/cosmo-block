@@ -70,6 +70,13 @@ data class CommanderProgressEntity(
     val musicEnabled: Boolean,
     val sfxEnabled: Boolean,
     val thirdPersonCamera: Boolean,
+    val selectedCharacterId: String = "alex_nova",
+    val unlockedCharactersCsv: String = "alex_nova,luna_star",
+    val graphicsQuality: String = "MEDIUM",
+    val musicVolume: Float = 0.70f,
+    val sfxVolume: Float = 0.85f,
+    val lookSensitivity: Float = 1.0f,
+    val touchControlsEnabled: Boolean = true,
     val updatedAtMs: Long
 )
 
@@ -92,4 +99,28 @@ data class PlanetDeltaEntity(
     val seed: Long,
     val deltasEncoded: String,
     val updatedAtMs: Long
+)
+
+@Entity(
+    tableName = "saved_worlds",
+    foreignKeys = [
+        ForeignKey(
+            entity = AccountEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["accountId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["accountId", "lastPlayedAtMs"])]
+)
+data class SavedWorldEntity(
+    @PrimaryKey val compositeWorldId: String,
+    val worldId: String,
+    val accountId: Long,
+    val name: String,
+    val seed: Long,
+    val gameMode: String,
+    val activePlanetId: String,
+    val createdAtMs: Long,
+    val lastPlayedAtMs: Long
 )

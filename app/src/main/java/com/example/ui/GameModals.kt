@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GraphicEq
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
@@ -1821,6 +1823,8 @@ fun PauseModal(
     chatLogEnabled: Boolean,
     onOpenChat: () -> Unit,
     onOpenInventory: () -> Unit,
+    onOpenCharacters: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onDropHeldItem: () -> Unit,
     onSaveAndExit: () -> Unit,
     onToggleFly: () -> Unit,
@@ -1839,6 +1843,8 @@ fun PauseModal(
     val menuItems = listOf(
         PauseMenuEntry("Chat", Icons.Default.ChatBubbleOutline, null, false, "pause_chat_button", onOpenChat),
         PauseMenuEntry("Inventory", Icons.Default.Backpack, null, false, "pause_inventory_button", onOpenInventory),
+        PauseMenuEntry("Characters", Icons.Default.Face, "${profile.unlockedCharacters.size}/20", false, "pause_characters_button", onOpenCharacters),
+        PauseMenuEntry("Settings", Icons.Default.Settings, null, false, "pause_settings_button", onOpenSettings),
         PauseMenuEntry("Drop", Icons.Default.ArrowDownward, null, false, "pause_drop_button", onDropHeldItem),
         PauseMenuEntry("Exit", Icons.AutoMirrored.Filled.ExitToApp, null, false, "pause_exit_button", onSaveAndExit),
         PauseMenuEntry("Toggle fly", Icons.Default.Flight, if (flyMode) "ON" else "OFF", flyMode, "pause_fly_button", onToggleFly),

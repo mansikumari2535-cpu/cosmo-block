@@ -1,0 +1,9 @@
+name = "cosmo-block-api"
+main = "worker/index.ts"
+compatibility_date = "2025-02-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cosmo-block-db"
+database_id = "d8f234ec-eafa-4ee3-ab95-6b8f7e746df8"
+migrations_dir = "migrations"

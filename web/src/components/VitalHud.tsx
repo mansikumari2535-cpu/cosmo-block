@@ -33,7 +33,7 @@ export const VitalHud: React.FC<VitalHudProps> = ({ hud, isCreative }) => {
   if (hungerCritical) alerts.push('LOW HUNGER');
 
   const o2Percent = Math.max(0, Math.min(100, Math.round((hud.oxygen * 100) / Math.max(1, hud.maxOxygen))));
-  const heartCount = Math.max(10, Math.min(20, Math.floor(hud.maxHealth / 2)));
+  const heartCount = Math.max(10, Math.min(24, Math.floor(hud.maxHealth / 2)));
   const displayO2Bubbles = Math.max(0, Math.min(20, Math.round((hud.oxygen / Math.max(1, hud.maxOxygen)) * 20)));
 
   return (

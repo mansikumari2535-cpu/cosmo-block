@@ -1,0 +1,13 @@
+{
+  "name": "cosmo-shared",
+  "version": "0.0.0-unspecified",
+  "main": "cosmo-shared.mjs",
+  "types": "cosmo-shared.d.mts",
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "dependencies": {},
+  "peerDependencies": {},
+  "optionalDependencies": {},
+  "bundledDependencies": []
+}

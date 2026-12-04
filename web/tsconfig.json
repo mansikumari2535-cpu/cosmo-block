@@ -14,8 +14,8 @@
     "strict": true,
     "baseUrl": ".",
     "paths": {
-      "cosmo-shared": ["../shared/build/dist/js/productionLibrary/cosmo-shared.d.mts"]
+      "cosmo-shared": ["./src/vendor/cosmo-shared/cosmo-shared.d.mts"]
     }
   },
-  "include": ["src", "functions"]
+  "include": ["src", "functions", "worker"]
 }

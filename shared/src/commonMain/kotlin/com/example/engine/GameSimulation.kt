@@ -3,6 +3,8 @@ package com.example.engine
 import com.example.PlatformSyncLock
 import com.example.audio.CosmoAudioSink
 import com.example.data.BlockType
+import com.example.data.CharacterAbilityType
+import com.example.data.CharacterCatalog
 import com.example.data.CommanderProfile
 import com.example.data.EnderPokemonPokedex
 import com.example.data.GameCatalog
@@ -247,7 +249,15 @@ data class HudSnapshot(
     val heldClipMax: Int = 0,
     val reserveAmmoCount: Int = 0,
     val isReloading: Boolean = false,
-    val reloadProgress: Float = 0f
+    val reloadProgress: Float = 0f,
+    val selectedCharacterId: String = CharacterCatalog.DEFAULT_CHARACTER_ID,
+    val characterName: String = "Alex Nova",
+    val abilityName: String = "Trailblazer Stride",
+    val hasActiveAbility: Boolean = false,
+    val abilityCooldownRemaining: Float = 0f,
+    val cloakActive: Boolean = false,
+    val scannedTargetInfo: String? = null,
+    val ambientVisionBoost: Float = 0f
 ) {
     val dayPhaseLabel: String get() = DayNightAtmosphere.computePhase(dayTimeNormalized).label
     val isNight: Boolean get() = DayNightAtmosphere.computePhase(dayTimeNormalized).isNight
@@ -333,8 +343,9 @@ class GameSimulation(
     var dayTime: Float = 0.25f
     val dayTimeNormalized: Float get() = dayTime
 
+    var selectedCharacterId: String = profile.selectedCharacterId
     var gameMode: GameMode = if (profile.gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL
-    var maxHealth: Int = profile.effectiveMaxHealth().toInt().coerceIn(20, 40)
+    var maxHealth: Int = profile.effectiveMaxHealth().toInt().coerceIn(20, 48)
     var health: Int = profile.health.toInt().coerceIn(1, maxHealth)
     var hunger: Int = profile.hunger.toInt().coerceIn(0, 20)
     var maxOxygen: Int = profile.effectiveMaxOxygen()
@@ -343,6 +354,8 @@ class GameSimulation(
     var suitTier: Int = GameCatalog.getItem(profile.equippedSuitId)?.suitTier ?: 1
     var suitColor: Int = GameCatalog.getItem(profile.equippedSuitId)?.colorArgb ?: 0xFF38BDF8.toInt()
     var moveSpeedBonusMultiplier: Float = 1.0f + profile.upgradeLevelOf(UpgradeTrack.SUIT) * 0.08f
+    var phantomCloakTimer: Float = 0f
+    var characterAbilityCooldown: Float = 0f
 
     var heldItemId: String = profile.hotbarSlot(0).itemId
     var heldItemCategory: ItemCategory = GameCatalog.getItem(heldItemId)?.category ?: ItemCategory.MATERIAL
@@ -667,6 +680,53 @@ class GameSimulation(
         return profile.countItem(ammoId).toInt().coerceAtLeast(0)
     }
 
+    private fun activeAbility(): CharacterAbilityType =
+        CharacterCatalog.getById(selectedCharacterId).abilityType
+
+    fun effectiveInteractRange(): Float {
+        val reachBonus = when (activeAbility()) {
+            CharacterAbilityType.ENGINEERING_MINING, CharacterAbilityType.TECH_MASTERY -> 1.5f
+            CharacterAbilityType.ZENITH_SUPREME -> 1.0f
+            else -> 0f
+        }
+        return interactRange + reachBonus
+    }
+
+    fun triggerCharacterAbility(): Boolean = withPlatformLock(simLock) {
+        val ch = CharacterCatalog.getById(selectedCharacterId)
+        if (!ch.hasActiveAbility) {
+            callbacks.onWeaponToast("${ch.name}: ${ch.abilityName} (${ch.abilityDescription})")
+            return@withPlatformLock false
+        }
+        if (characterAbilityCooldown > 0f) {
+            val sec = characterAbilityCooldown.toInt() + 1
+            callbacks.onWeaponToast("${ch.abilityName} recharging (${sec}s)")
+            return@withPlatformLock false
+        }
+        when (ch.abilityType) {
+            CharacterAbilityType.PHANTOM_CLOAK -> {
+                phantomCloakTimer = 7.0f
+                characterAbilityCooldown = 16.0f
+                spawnBlockParticles(playerX, playerY + 1.0f, playerZ, 0xFFC084FC.toInt(), 12)
+                audio.playReload()
+                callbacks.onWeaponToast("Phase Cloak Active! (7s Stealth)")
+                true
+            }
+            CharacterAbilityType.ZENITH_SUPREME -> {
+                characterAbilityCooldown = 14.0f
+                swingAnim = 0.9f
+                spawnBlockParticles(playerX, playerY + 1.1f, playerZ, 0xFF00F5D4.toInt(), 16)
+                spawnBlockParticles(playerX, playerY + 1.3f, playerZ, 0xFFFACC15.toInt(), 10)
+                alertNearbyNpcs(playerX, playerY, playerZ, 8.5f, 10, 11.0f, NpcReactionState.STUNNED, 2.5f)
+                health = min(maxHealth, health + 4)
+                audio.playLevelUp()
+                callbacks.onWeaponToast("Celestial Apex Surge! +4 HP & Nova Shockwave")
+                true
+            }
+            else -> false
+        }
+    }
+
     fun reloadWeapon(): Boolean = withPlatformLock(simLock) {
         val item = GameCatalog.getItem(heldItemId) ?: return@withPlatformLock false
         if (!item.usesAmmo) return@withPlatformLock false
@@ -691,8 +751,13 @@ class GameSimulation(
             callbacks.onWeaponToast("Out of $ammoName! Craft more or grab from Creative.")
             return false
         }
+        val reloadScale = when (activeAbility()) {
+            CharacterAbilityType.TECH_MASTERY -> 0.60f
+            CharacterAbilityType.ZENITH_SUPREME -> 0.78f
+            else -> 1.0f
+        }
         reloadingWeaponId = item.id
-        reloadTotalDuration = item.reloadSeconds.coerceAtLeast(0.35f)
+        reloadTotalDuration = (item.reloadSeconds * reloadScale).coerceAtLeast(0.28f)
         reloadTimer = reloadTotalDuration
         audio.playReload()
         return true
@@ -708,7 +773,12 @@ class GameSimulation(
         }
         weaponClips[item.id] = curClip - 1
         swingAnim = 0.85f
-        attackCooldownTimer = (item.fireRateSeconds * attackCooldownMultiplier).coerceAtLeast(0.16f)
+        val rateAbilityScale = when (activeAbility()) {
+            CharacterAbilityType.COSMIC_ENERGY -> 0.75f
+            CharacterAbilityType.ZENITH_SUPREME -> 0.85f
+            else -> 1.0f
+        }
+        attackCooldownTimer = (item.fireRateSeconds * attackCooldownMultiplier * rateAbilityScale).coerceAtLeast(0.14f)
 
         val dirX = sin(yaw) * cos(pitch)
         val dirY = -sin(pitch)
@@ -722,7 +792,12 @@ class GameSimulation(
 
         val boltColor = item.projectileColorArgb
         val upgradeBonus = profile.upgradeLevelOf(UpgradeTrack.COMBAT) * 2
-        val dmg = (item.attackDamage + upgradeBonus).coerceAtLeast(4)
+        val charDmgBonus = when (activeAbility()) {
+            CharacterAbilityType.COSMIC_ENERGY, CharacterAbilityType.ZENITH_SUPREME -> 3
+            CharacterAbilityType.TECH_MASTERY, CharacterAbilityType.HEAT_RESISTANCE -> 2
+            else -> 0
+        }
+        val dmg = (item.attackDamage + upgradeBonus + charDmgBonus).coerceAtLeast(4)
 
         if (item.id == "weapon_nova_cannon") {
             val offsets = floatArrayOf(-0.075f, 0.075f)
@@ -830,23 +905,29 @@ class GameSimulation(
         }
 
         swingAnim = 1.0f
-        val enemyRange = (interactRange - 0.5f).coerceAtLeast(4.5f)
+        val enemyRange = (effectiveInteractRange() - 0.5f).coerceAtLeast(4.5f)
         if (attackCooldownTimer <= 0f) {
             val targetEnemy = findTargetedEnemy(enemyRange)
             if (targetEnemy != null) {
                 val isBatonOrMallet = heldItem?.toolType == ToolType.BATON
                 val isMallet = heldItem?.id == "weapon_foam_mallet"
+                val heavyMult = if (activeAbility() == CharacterAbilityType.HEAVY_CARRY) 1.45f else 1.0f
                 val kbSpeed = when {
                     isMallet -> 12.5f
                     isBatonOrMallet -> 9.5f
                     else -> 5.8f
-                }
+                } * heavyMult
                 val kbUp = if (isBatonOrMallet) 4.4f else 2.4f
                 val dirX = sin(yaw)
                 val dirZ = -cos(yaw)
+                val meleeBonus = when (activeAbility()) {
+                    CharacterAbilityType.FIRE_RESISTANCE, CharacterAbilityType.HEAT_RESISTANCE -> 2
+                    CharacterAbilityType.ZENITH_SUPREME -> 3
+                    else -> 0
+                }
                 damageEnemy(
                     enemy = targetEnemy,
-                    dmg = attackDamage,
+                    dmg = attackDamage + meleeBonus,
                     knockVx = dirX * kbSpeed,
                     knockVy = kbUp,
                     knockVz = dirZ * kbSpeed,
@@ -860,13 +941,14 @@ class GameSimulation(
                 return@withPlatformLock
             }
         }
-        val hit = raycastBlock(interactRange)
+        val hit = raycastBlock(effectiveInteractRange())
         if (hit != null) {
             val block = world.getBlock(hit.x, hit.y, hit.z)
             if (gameMode == GameMode.CREATIVE || block.hardness <= 0.4f) {
                 breakBlockAt(hit.x, hit.y, hit.z, block)
             } else {
-                miningProgress = (miningProgress + 0.35f * miningPower).coerceAtMost(1f)
+                val engBonus = if (activeAbility() == CharacterAbilityType.ENGINEERING_MINING) 1.35f else 1.0f
+                miningProgress = (miningProgress + 0.35f * miningPower * engBonus).coerceAtMost(1f)
                 audio.playMineHit()
                 if (miningProgress >= 1f) {
                     breakBlockAt(hit.x, hit.y, hit.z, block)
@@ -1106,9 +1188,20 @@ class GameSimulation(
         miningProgress = 0f
         audio.playBlockBreak()
         spawnBlockParticles(wx + 0.5f, wy + 0.5f, wz + 0.5f, block.primaryColor, 8)
-        var dropId = block.dropItemId
+        val dropId = block.dropItemId
         callbacks.onBlockMined(block, dropId)
-        if (dropId != null && fortuneBonusChance > 0f && rng.nextFloat() < fortuneBonusChance) {
+        val ability = activeAbility()
+        val natureOrganic = ability == CharacterAbilityType.NATURE_HARVEST && block in setOf(
+            BlockType.GRASS, BlockType.DIRT, BlockType.OAK_LOG, BlockType.BIRCH_LOG, BlockType.SPRUCE_LOG,
+            BlockType.OAK_LEAVES, BlockType.BIRCH_LEAVES, BlockType.SPRUCE_LEAVES, BlockType.SAND, BlockType.CACTUS
+        ) && rng.nextFloat() < 0.35f
+        val heavyOreBonus = ability == CharacterAbilityType.HEAVY_CARRY && block in setOf(
+            BlockType.COAL_ORE, BlockType.COPPER_ORE, BlockType.IRON_ORE, BlockType.GOLD_ORE, BlockType.DIAMOND_ORE,
+            BlockType.REDSTONE_ORE, BlockType.LAPIS_ORE, BlockType.EMERALD_ORE, BlockType.TITANIUM_ORE,
+            BlockType.SOLAR_CORE, BlockType.HELIUM_CRYSTAL, BlockType.SUNFIRE_QUARTZ, BlockType.SULFUR_ORE,
+            BlockType.METALLIC_HYDROGEN, BlockType.METHANE_CRYSTAL, BlockType.TRIDENTITE_ORE
+        ) && rng.nextFloat() < 0.40f
+        if (dropId != null && (natureOrganic || heavyOreBonus || (fortuneBonusChance > 0f && rng.nextFloat() < fortuneBonusChance))) {
             callbacks.onBlockMined(block, dropId)
         }
         if (isRedstoneRelated(block)) evaluateRedstoneNow()
@@ -1264,6 +1357,8 @@ class GameSimulation(
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         if (attackCooldownTimer > 0f) attackCooldownTimer = (attackCooldownTimer - dt).coerceAtLeast(0f)
         if (dispenserCooldown > 0f) dispenserCooldown = (dispenserCooldown - dt).coerceAtLeast(0f)
+        if (phantomCloakTimer > 0f) phantomCloakTimer = (phantomCloakTimer - dt).coerceAtLeast(0f)
+        if (characterAbilityCooldown > 0f) characterAbilityCooldown = (characterAbilityCooldown - dt).coerceAtLeast(0f)
         if (bossBannerTimer > 0f) {
             bossBannerTimer -= dt
             if (bossBannerTimer <= 0f) bossAbilityBanner = null
@@ -1305,8 +1400,11 @@ class GameSimulation(
         updatePlayerMovement(dt)
         world.ensureChunksAround(playerX, playerZ, 2)
 
+        val ability = activeAbility()
+        val reach = effectiveInteractRange()
+
         // Raycast & sustained mining
-        val hit = raycastBlock(interactRange)
+        val hit = raycastBlock(reach)
         currentHit = hit
         val targetBlock = if (hit != null) world.getBlock(hit.x, hit.y, hit.z) else BlockType.AIR
         if (isMiningHeld && hit != null && targetBlock != BlockType.AIR && targetBlock != BlockType.WATER) {
@@ -1315,7 +1413,8 @@ class GameSimulation(
                 miningProgress = 0f
                 lastMinedCoord = coord
             }
-            val speed = miningPower / targetBlock.hardness.coerceAtLeast(0.25f)
+            val engMult = if (ability == CharacterAbilityType.ENGINEERING_MINING) 1.35f else 1.0f
+            val speed = (miningPower * engMult) / targetBlock.hardness.coerceAtLeast(0.25f)
             miningProgress += dt * speed * 1.4f
             swingAnim = 0.8f
             if (miningProgress >= 1f) {
@@ -1333,8 +1432,13 @@ class GameSimulation(
 
         if (gameMode != GameMode.CREATIVE) {
             if (oxygenDraining) {
+                val o2Interval = when (ability) {
+                    CharacterAbilityType.OXYGEN_EFFICIENCY -> 1.12f
+                    CharacterAbilityType.ZENITH_SUPREME -> 0.90f
+                    else -> 0.45f
+                }
                 oxygenAccum += dt
-                if (oxygenAccum >= 0.45f) {
+                if (oxygenAccum >= o2Interval) {
                     oxygenAccum = 0f
                     if (oxygen > 0) {
                         oxygen = (oxygen - 2).coerceAtLeast(0)
@@ -1360,8 +1464,17 @@ class GameSimulation(
                 }
             }
             if (needsSuitO2 && world.planet.orderIndex >= 3) {
+                val isHotWorld = world.planet.id in setOf("nether", "mercury", "venus", "sun")
+                val isColdWorld = world.planet.id in setOf("saturn", "uranus", "neptune")
+                val hazardInterval = when {
+                    ability == CharacterAbilityType.HEAT_RESISTANCE && isHotWorld -> 8.2f
+                    ability == CharacterAbilityType.FIRE_RESISTANCE && isHotWorld -> 6.0f
+                    ability == CharacterAbilityType.COLD_RESISTANCE && isColdWorld -> 7.5f
+                    ability == CharacterAbilityType.ZENITH_SUPREME -> 6.0f
+                    else -> 3.0f
+                }
                 hazardAccum += dt
-                if (hazardAccum >= 3.0f) {
+                if (hazardAccum >= hazardInterval) {
                     hazardAccum = 0f
                     applyPlayerDamage(1)
                 }
@@ -1381,6 +1494,21 @@ class GameSimulation(
         val isBlaster = heldItemDef?.toolType == ToolType.BLASTER
         val isReloadingNow = isBlaster && reloadingWeaponId == heldItemId && reloadTotalDuration > 0f
         val relProg = if (isReloadingNow) (1f - reloadTimer / reloadTotalDuration).coerceIn(0f, 1f) else 0f
+
+        val ch = CharacterCatalog.getById(selectedCharacterId)
+        val aimedEnemy = findTargetedEnemy(reach + 4f)
+        val scanInfo = if (ability == CharacterAbilityType.TARGET_SCANNER) {
+            when {
+                aimedEnemy != null -> "SCAN: ${aimedEnemy.name} (${aimedEnemy.hp}/${aimedEnemy.maxHp} HP • ${aimedEnemy.reactionState.name})"
+                hit != null && targetBlock != BlockType.AIR -> "SCAN: ${targetBlock.displayName} (Hardness ${targetBlock.hardness})"
+                else -> "SCAN: Ready — Aim at block or NPC"
+            }
+        } else null
+        val visionBoost = when (ability) {
+            CharacterAbilityType.ENERGY_VISION -> 0.42f
+            CharacterAbilityType.ZENITH_SUPREME -> 0.20f
+            else -> 0f
+        }
 
         return HudSnapshot(
             health = health,
@@ -1409,7 +1537,7 @@ class GameSimulation(
             fastMode = fastMode,
             flyMode = flyMode,
             noclipMode = noclipMode,
-            interactRange = interactRange,
+            interactRange = reach,
             entityCount = enemies.size + projectiles.size + throwables.size + primedTnts.size,
             targetBlockLight = targetLight,
             worldSeed = world.seed,
@@ -1424,7 +1552,15 @@ class GameSimulation(
             heldClipMax = if (isBlaster) (heldItemDef?.magazineSize ?: 0) else 0,
             reserveAmmoCount = if (isBlaster && heldItemDef != null) getReserveAmmoForItem(heldItemDef.id) else 0,
             isReloading = isReloadingNow,
-            reloadProgress = relProg
+            reloadProgress = relProg,
+            selectedCharacterId = ch.id,
+            characterName = ch.name,
+            abilityName = ch.abilityName,
+            hasActiveAbility = ch.hasActiveAbility,
+            abilityCooldownRemaining = characterAbilityCooldown,
+            cloakActive = phantomCloakTimer > 0f,
+            scannedTargetInfo = scanInfo,
+            ambientVisionBoost = visionBoost
         )
     }
 
@@ -1439,9 +1575,22 @@ class GameSimulation(
     }
 
     private fun updatePlayerMovement(dt: Float) {
+        val ability = activeAbility()
+        val charMoveMult = when (ability) {
+            CharacterAbilityType.EXPLORATION_SPEED -> 1.15f
+            CharacterAbilityType.ALIEN_MOBILITY -> 1.12f
+            CharacterAbilityType.STEALTH_AGGRO -> if (sprintMode) 1.10f else 1.0f
+            CharacterAbilityType.ZENITH_SUPREME -> 1.20f
+            else -> 1.0f
+        }
+        val charFlyMult = when (ability) {
+            CharacterAbilityType.FLIGHT_MASTERY -> 1.35f
+            CharacterAbilityType.ZENITH_SUPREME -> 1.20f
+            else -> 1.0f
+        }
         val baseSpeed = if (sprintMode) 6.8f else if (sneakMode) 2.5f else 4.8f
         val fastMult = if (fastMode) 1.9f else 1f
-        val speed = baseSpeed * moveSpeedBonusMultiplier * (if (flyMode) 1.55f else 1f) * fastMult
+        val speed = baseSpeed * moveSpeedBonusMultiplier * charMoveMult * (if (flyMode) 1.55f * charFlyMult else 1f) * fastMult
         val fwdX = sin(yaw)
         val fwdZ = -cos(yaw)
         val rightX = cos(yaw)
@@ -1468,8 +1617,8 @@ class GameSimulation(
 
         if (flyMode) {
             playerVy = when {
-                jumpPressed -> 6.5f * fastMult
-                flyDownPressed -> -6.5f * fastMult
+                jumpPressed -> 6.5f * fastMult * charFlyMult
+                flyDownPressed -> -6.5f * fastMult * charFlyMult
                 else -> 0f
             }
             playerX += playerVx * dt
@@ -1478,7 +1627,21 @@ class GameSimulation(
             return
         }
 
-        val gravity = 20f * world.planet.gravity
+        val charGravityScale = when (ability) {
+            CharacterAbilityType.ALIEN_MOBILITY -> 0.78f
+            CharacterAbilityType.SUPER_JUMP -> 0.88f
+            CharacterAbilityType.FLIGHT_MASTERY -> if (playerVy < 0f && jumpPressed) 0.45f else 0.92f
+            CharacterAbilityType.ZENITH_SUPREME -> 0.85f
+            else -> 1.0f
+        }
+        val jumpSpeed = when (ability) {
+            CharacterAbilityType.SUPER_JUMP -> 10.4f
+            CharacterAbilityType.ZENITH_SUPREME -> 9.9f
+            CharacterAbilityType.ALIEN_MOBILITY -> 9.2f
+            else -> 8.4f
+        }
+
+        val gravity = 20f * world.planet.gravity * charGravityScale
         playerVy -= gravity * dt
 
         val nx = playerX + playerVx * dt
@@ -1491,13 +1654,13 @@ class GameSimulation(
             playerY = ny
         } else {
             if (playerVy < 0f && jumpPressed) {
-                playerVy = 8.4f
+                playerVy = jumpSpeed
             } else {
                 playerVy = 0f
             }
         }
         if (jumpPressed && isOnGround()) {
-            playerVy = 8.4f
+            playerVy = jumpSpeed
         }
     }
 
@@ -1517,7 +1680,15 @@ class GameSimulation(
 
     private fun applyPlayerDamage(rawDmg: Int) {
         if (gameMode == GameMode.CREATIVE) return
-        val reduction = (armorPoints / 40f).coerceIn(0f, 0.72f)
+        val ability = activeAbility()
+        val elementMitigation = when {
+            ability == CharacterAbilityType.HEAT_RESISTANCE && world.planet.id in setOf("nether", "mercury", "venus", "sun") -> 0.50f
+            ability == CharacterAbilityType.FIRE_RESISTANCE && world.planet.id in setOf("nether", "sun", "mercury") -> 0.45f
+            ability == CharacterAbilityType.COLD_RESISTANCE && world.planet.id in setOf("saturn", "uranus", "neptune") -> 0.50f
+            ability == CharacterAbilityType.ZENITH_SUPREME -> 0.35f
+            else -> 0f
+        }
+        val reduction = ((armorPoints / 40f) + elementMitigation).coerceIn(0f, 0.85f)
         val dmg = max(1, (rawDmg * (1f - reduction)).toInt())
         health = (health - dmg).coerceAtLeast(0)
         audio.playDamage()
@@ -1614,7 +1785,12 @@ class GameSimulation(
                     e.yaw = atan2(dx, -dz)
                 }
                 NpcReactionState.NORMAL -> {
-                    if (e.hostile && dist in 0.5f..28f) {
+                    val stealthDetectMax = when {
+                        phantomCloakTimer > 0f -> 0f
+                        activeAbility() == CharacterAbilityType.STEALTH_AGGRO -> 13.5f
+                        else -> 28f
+                    }
+                    if (e.hostile && stealthDetectMax > 0.5f && dist in 0.5f..stealthDetectMax) {
                         e.yaw = atan2(dx, -dz)
                         if (dist > 1.8f) {
                             val spd = if (e.isBoss) 2.5f else 2.0f

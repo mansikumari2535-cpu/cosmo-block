@@ -140,10 +140,29 @@ data class CommanderProfile(
     val weaponUpgradeLevel: Int = 0,
     val armorUpgradeLevel: Int = 0,
     val suitUpgradeLevel: Int = 0,
-    val furnaceUpgradeLevel: Int = 0
+    val furnaceUpgradeLevel: Int = 0,
+    val selectedCharacterId: String = CharacterCatalog.DEFAULT_CHARACTER_ID,
+    val unlockedCharacters: List<String> = CharacterCatalog.STARTER_IDS,
+    val graphicsQuality: String = "HIGH",
+    val musicVolume: Float = 0.8f,
+    val sfxVolume: Float = 0.9f,
+    val lookSensitivity: Float = 1.0f,
+    val touchControlsEnabled: Boolean = true
 ) {
     fun hotbarSlot(index: Int): InventorySlot =
         slots.getOrElse(index.coerceIn(0, 8)) { InventorySlot() }
+
+    fun activeCharacter(): CharacterDef = CharacterCatalog.getById(selectedCharacterId)
+
+    fun withEvaluatedCharacterUnlocks(): CommanderProfile {
+        val nextUnlocked = CharacterCatalog.evaluateUnlockedCharacters(this)
+        val nextSelected = CharacterCatalog.normalizeSelectedCharacter(selectedCharacterId, nextUnlocked)
+        return if (nextUnlocked == unlockedCharacters && nextSelected == selectedCharacterId) {
+            this
+        } else {
+            copy(unlockedCharacters = nextUnlocked, selectedCharacterId = nextSelected)
+        }
+    }
 
     fun countItem(itemId: String): Long {
         var total = 0L
@@ -168,20 +187,36 @@ data class CommanderProfile(
     fun totalArmorPoints(): Int {
         val gear = listOf(helmetId, chestplateId, leggingsId, bootsId, equippedSuitId)
         val base = gear.sumOf { id -> GameCatalog.getItem(id)?.armorDefense ?: 0 }
-        val bonus = armorUpgradeLevel.coerceIn(0, MAX_UPGRADE_LEVEL) * 2
-        return (base + bonus).coerceIn(0, 30)
+        val upgradeBonus = armorUpgradeLevel.coerceIn(0, MAX_UPGRADE_LEVEL) * 2
+        val charBonus = when (activeCharacter().abilityType) {
+            CharacterAbilityType.DEFENSE_ARMOR -> 4
+            CharacterAbilityType.HEAVY_CARRY, CharacterAbilityType.ZENITH_SUPREME -> 2
+            else -> 0
+        }
+        return (base + upgradeBonus + charBonus).coerceIn(0, 30)
     }
 
     fun effectiveMaxHealth(): Long {
         val suitHp = GameCatalog.getItem(equippedSuitId)?.suitMaxHpBonus ?: 0
         val upgradeHp = armorUpgradeLevel.coerceIn(0, MAX_UPGRADE_LEVEL) * 2
-        return (20L + suitHp + upgradeHp).coerceIn(20L, 40L)
+        val charHp = when (activeCharacter().abilityType) {
+            CharacterAbilityType.DEFENSE_ARMOR -> 4
+            CharacterAbilityType.HEAVY_CARRY -> 6
+            CharacterAbilityType.ZENITH_SUPREME -> 8
+            else -> 0
+        }
+        return (20L + suitHp + upgradeHp + charHp).coerceIn(20L, 48L)
     }
 
     fun effectiveMaxOxygen(): Int {
         val suitBonus = (GameCatalog.getItem(equippedSuitId)?.suitTier ?: 0) * 2
         val upgradeBonus = suitUpgradeLevel.coerceIn(0, MAX_UPGRADE_LEVEL) * 4
-        return (20 + suitBonus + upgradeBonus).coerceIn(20, 48)
+        val charO2 = when (activeCharacter().abilityType) {
+            CharacterAbilityType.OXYGEN_EFFICIENCY -> 12
+            CharacterAbilityType.ZENITH_SUPREME -> 10
+            else -> 0
+        }
+        return (20 + suitBonus + upgradeBonus + charO2).coerceIn(20, 60)
     }
 
     fun upgradeLevelOf(track: UpgradeTrack): Int = when (track) {
@@ -501,10 +536,54 @@ enum class UpgradeTrack(
 
 data class PlanetDelta(
     val accountId: Long = 0L,
+    val worldId: String = "default",
     val planetId: String = "",
     val seed: Long = 133742L,
     val deltas: Map<String, Long> = emptyMap()
 )
+
+data class SavedWorldSummary(
+    val worldId: String,
+    val name: String,
+    val seed: Long,
+    val gameMode: String = "SURVIVAL",
+    val activePlanetId: String = "earth",
+    val createdAtMs: Long = 0L,
+    val lastPlayedAtMs: Long = 0L
+)
+
+object WorldSeedHelper {
+    fun resolveOptionalSeed(seedText: String?, fallbackSalt: Long): Long {
+        val trimmed = seedText?.trim().orEmpty()
+        if (trimmed.isEmpty()) {
+            return (kotlin.math.abs(fallbackSalt) % 8999999L) + 100000L
+        }
+        val parsed = trimmed.toLongOrNull()
+        if (parsed != null) {
+            return kotlin.math.abs(parsed).coerceAtLeast(1L)
+        }
+        var h = 2166136261L
+        for (ch in trimmed) {
+            h = h xor ch.code.toLong()
+            h *= 16777619L
+        }
+        return (kotlin.math.abs(h) % 99999999L).coerceAtLeast(1L)
+    }
+
+    fun planetSeedForWorld(baseWorldSeed: Long, planetId: String): Long {
+        if (planetId == "earth") return baseWorldSeed.coerceAtLeast(1L)
+        var h = baseWorldSeed xor 0x9E3779B9L
+        for (ch in planetId) {
+            h = ((h * 31L) + ch.code.toLong()) and 0x7FFFFFFFL
+        }
+        return (h + 1337L) and 0x7FFFFFFFL
+    }
+
+    fun scopedPlanetKey(worldId: String, planetId: String): String {
+        val cleanWorld = worldId.trim().ifBlank { "default" }
+        return if (cleanWorld == "default") planetId else "$cleanWorld:$planetId"
+    }
+}
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>

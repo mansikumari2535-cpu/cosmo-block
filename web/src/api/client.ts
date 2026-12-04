@@ -1,4 +1,4 @@
-import type { CommanderProfileApi } from '../types/cosmo';
+import type { CommanderProfileApi, SavedWorldMeta } from '../types/cosmo';
 
 export interface AuthAccount {
   accountId: number;
@@ -12,15 +12,48 @@ export interface AuthPayload {
 }
 
 export interface WorldDeltaPayload {
+  worldId?: string;
   planetId: string;
   seed: number;
   deltas: Record<string, number>;
 }
 
-// Held strictly in JS memory; persisted across refreshes via HttpOnly SameSite cookie
-let memoryBearerToken: string | null = null;
+const API_BASE = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
 
-async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
+const SESSION_TOKEN_KEY = 'cosmo_block_api_token';
+
+function loadInitialToken(): string | null {
+  try {
+    if (API_BASE && typeof window !== 'undefined' && window.sessionStorage) {
+      return window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+  return null;
+}
+
+let memoryBearerToken: string | null = loadInitialToken();
+
+function setSessionToken(token: string | null) {
+  memoryBearerToken = token;
+  try {
+    if (API_BASE && typeof window !== 'undefined' && window.sessionStorage) {
+      if (token) window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+      else window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function buildApiUrl(path: string): string {
+  return API_BASE ? `${API_BASE}${path}` : path;
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Content-Type', 'application/json');
   headers.set('X-Requested-With', 'cosmo-block-web');
@@ -28,7 +61,7 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${memoryBearerToken}`);
   }
 
-  const res = await fetch(url, {
+  const res = await fetch(buildApiUrl(path), {
     ...init,
     headers,
     credentials: 'include',
@@ -55,7 +88,7 @@ export const cosmoApi = {
       method: 'POST',
       body: JSON.stringify({ username, password, confirmPassword }),
     });
-    if (payload.token) memoryBearerToken = payload.token;
+    if (payload.token) setSessionToken(payload.token);
     return payload;
   },
 
@@ -64,13 +97,13 @@ export const cosmoApi = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     });
-    if (payload.token) memoryBearerToken = payload.token;
+    if (payload.token) setSessionToken(payload.token);
     return payload;
   },
 
   async logout(): Promise<void> {
     await apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    memoryBearerToken = null;
+    setSessionToken(null);
   },
 
   async saveProfile(profile: CommanderProfileApi): Promise<void> {
@@ -80,12 +113,52 @@ export const cosmoApi = {
     });
   },
 
-  async loadWorldDelta(planetId: string): Promise<WorldDeltaPayload> {
-    return apiFetch<WorldDeltaPayload>(`/api/world/${encodeURIComponent(planetId)}`);
+  async listWorlds(): Promise<SavedWorldMeta[]> {
+    const res = await apiFetch<{ worlds: SavedWorldMeta[] }>('/api/worlds');
+    return res.worlds || [];
   },
 
-  async saveWorldDelta(planetId: string, seed: number, deltas: Record<string, number>): Promise<void> {
-    await apiFetch(`/api/world/${encodeURIComponent(planetId)}`, {
+  async createWorld(input: {
+    name: string;
+    seed?: string;
+    gameMode: 'SURVIVAL' | 'CREATIVE';
+    planetId?: string;
+  }): Promise<SavedWorldMeta> {
+    const res = await apiFetch<{ world: SavedWorldMeta }>('/api/worlds', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return res.world;
+  },
+
+  async updateWorld(
+    worldId: string,
+    patch: { name?: string; gameMode?: 'SURVIVAL' | 'CREATIVE'; activePlanetId?: string }
+  ): Promise<SavedWorldMeta> {
+    const res = await apiFetch<{ world: SavedWorldMeta }>(`/api/worlds/${encodeURIComponent(worldId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    return res.world;
+  },
+
+  async deleteWorld(worldId: string): Promise<void> {
+    await apiFetch<{ ok: boolean }>(`/api/worlds/${encodeURIComponent(worldId)}`, { method: 'DELETE' });
+  },
+
+  async loadWorldDelta(planetId: string, worldId = 'default'): Promise<WorldDeltaPayload> {
+    const qs = worldId && worldId !== 'default' ? `?worldId=${encodeURIComponent(worldId)}` : '';
+    return apiFetch<WorldDeltaPayload>(`/api/world/${encodeURIComponent(planetId)}${qs}`);
+  },
+
+  async saveWorldDelta(
+    planetId: string,
+    seed: number,
+    deltas: Record<string, number>,
+    worldId = 'default'
+  ): Promise<void> {
+    const qs = worldId && worldId !== 'default' ? `?worldId=${encodeURIComponent(worldId)}` : '';
+    await apiFetch(`/api/world/${encodeURIComponent(planetId)}${qs}`, {
       method: 'PUT',
       body: JSON.stringify({ seed, deltas }),
     });

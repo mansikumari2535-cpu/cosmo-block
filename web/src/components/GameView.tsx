@@ -16,11 +16,13 @@ import {
   Plane,
   RefreshCw,
   Send,
+  Settings,
   Skull,
   Sparkles,
   Sun,
   Sunrise,
   Swords,
+  Users,
   Utensils,
   X,
   Zap,
@@ -101,6 +103,15 @@ const DEFAULT_HUD: HudSnapshot = {
   reserveAmmoCount: 0,
   isReloading: false,
   reloadProgress: 0,
+  selectedCharacterId: 'alex_nova',
+  characterName: 'Alex Nova',
+  abilityName: 'Balanced Survival',
+  hasActiveAbility: false,
+  abilityCooldownRemaining: 0,
+  cloakActive: false,
+  scannedTargetInfo: null,
+  ambientVisionBoost: 0,
+  graphicsQuality: 'MEDIUM',
 };
 
 const TouchJoystick: React.FC<{
@@ -195,9 +206,10 @@ export const GameView: React.FC<GameViewProps> = ({
   const [activeModal, setActiveModal] = useState<ActiveModalType>('NONE');
   const [toast, setToast] = useState<string | null>(null);
   const [pointerLocked, setPointerLocked] = useState(false);
-  const [touchOverlay, setTouchOverlay] = useState<boolean>(() =>
-    typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
-  );
+  const [touchOverlay, setTouchOverlay] = useState<boolean>(() => {
+    if (initialProfile.touchControlsEnabled === false) return false;
+    return typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  });
   const [debugEnabled, setDebugEnabled] = useState<boolean>(false);
   const [minimapEnabled, setMinimapEnabled] = useState<boolean>(true);
   const [chatLogEnabled, setChatLogEnabled] = useState<boolean>(true);
@@ -235,6 +247,8 @@ export const GameView: React.FC<GameViewProps> = ({
     [appendChatLog]
   );
 
+  const activeWorldIdRef = useRef<string>(initialWorld.worldId || 'default');
+
   const flushCloudSave = useCallback(async () => {
     const session = sessionRef.current;
     if (!session) return;
@@ -257,7 +271,7 @@ export const GameView: React.FC<GameViewProps> = ({
         for (let i = 0; i < keys.length && i < values.length; i++) {
           deltas[keys[i]] = values[i];
         }
-        await cosmoApi.saveWorldDelta(planetId, seed, deltas);
+        await cosmoApi.saveWorldDelta(planetId, seed, deltas, activeWorldIdRef.current);
       }
       session.clearDirtyFlags();
       setSaveWarning(null);
@@ -289,8 +303,18 @@ export const GameView: React.FC<GameViewProps> = ({
       (kind, payload) => {
         if (kind === 'profileChanged') {
           const parsed = JSON.parse(payload) as CommanderProfileApi;
+          const prevTouch = latestProfileRef.current.touchControlsEnabled;
           latestProfileRef.current = parsed;
           setProfile(parsed);
+          if (typeof parsed.touchControlsEnabled === 'boolean' && parsed.touchControlsEnabled !== prevTouch) {
+            setTouchOverlay(parsed.touchControlsEnabled);
+          }
+          audioRef.current?.setVolumes(
+            parsed.musicVolume ?? 0.7,
+            parsed.sfxVolume ?? 0.85,
+            parsed.musicEnabled,
+            parsed.sfxEnabled
+          );
           onProfileSync(parsed);
         } else if (kind === 'hotbarChanged') {
           setSelectedHotbar(parseInt(payload, 10) || 0);
@@ -341,7 +365,20 @@ export const GameView: React.FC<GameViewProps> = ({
       initialProfile.furnaceUpgrade,
       initialWorld.seed || 133742,
       dKeys,
-      dVals
+      dVals,
+      initialProfile.selectedCharacterId || 'alex_nova',
+      initialProfile.unlockedCharactersCsv || 'alex_nova,luna_star,orion,blaze',
+      initialProfile.graphicsQuality || 'MEDIUM',
+      initialProfile.musicVolume ?? (initialProfile.musicEnabled ? 0.7 : 0),
+      initialProfile.sfxVolume ?? (initialProfile.sfxEnabled ? 0.85 : 0),
+      initialProfile.lookSensitivity ?? 1.0,
+      initialProfile.touchControlsEnabled ?? true
+    );
+    audio.setVolumes(
+      initialProfile.musicVolume ?? (initialProfile.musicEnabled ? 0.7 : 0),
+      initialProfile.sfxVolume ?? (initialProfile.sfxEnabled ? 0.85 : 0),
+      initialProfile.musicEnabled,
+      initialProfile.sfxEnabled
     );
     if (typeof initialProfile.selectedHotbarIndex === 'number') {
       session.selectHotbar(initialProfile.selectedHotbarIndex);
@@ -409,7 +446,9 @@ export const GameView: React.FC<GameViewProps> = ({
           parsed.hud.dayTimeNormalized,
           parsed.hud.miningProgress,
           canvas.width,
-          canvas.height
+          canvas.height,
+          parsed.hud.ambientVisionBoost ?? 0,
+          parsed.hud.graphicsQuality ?? latestProfileRef.current.graphicsQuality ?? 'MEDIUM'
         );
         if (now - lastHudSyncMs > 65 || parsed.hud.miningProgress > 0) {
           lastHudSyncMs = now;
@@ -581,6 +620,8 @@ export const GameView: React.FC<GameViewProps> = ({
           setActiveModal('PLANETS');
         } else if (e.code === 'KeyU') {
           setActiveModal('UPGRADE_FORGE');
+        } else if (e.code === 'KeyK') {
+          s.triggerCharacterAbility();
         }
       }
 
@@ -772,7 +813,7 @@ export const GameView: React.FC<GameViewProps> = ({
     setWarpingPlanetName(targetName);
     await flushCloudSave();
     try {
-      const worldData = await cosmoApi.loadWorldDelta(planetId);
+      const worldData = await cosmoApi.loadWorldDelta(planetId, activeWorldIdRef.current);
       const keys = Object.keys(worldData.deltas || {});
       const vals = keys.map((k) => worldData.deltas[k]);
       s.setActivePlanet(planetId);
@@ -918,6 +959,23 @@ export const GameView: React.FC<GameViewProps> = ({
               <p className="mt-0.5 text-[10px] text-slate-200">
                 {hud.biomeName} • {Math.floor(hud.playerX)}, {Math.floor(hud.playerY)}, {Math.floor(hud.playerZ)}
               </p>
+              {hud.characterName && (
+                <p className="mt-0.5 text-[10px] font-bold text-cyan-300">
+                  {hud.characterName}
+                  {hud.cloakActive
+                    ? ' • CLOAKED'
+                    : hud.hasActiveAbility
+                    ? (hud.abilityCooldownRemaining ?? 0) > 0
+                      ? ` • ${hud.abilityName} (${Math.ceil(hud.abilityCooldownRemaining ?? 0)}s)`
+                      : ` • ${hud.abilityName} [K]`
+                    : ` • ${hud.abilityName || 'Active'}`}
+                </p>
+              )}
+              {hud.scannedTargetInfo && (
+                <p className="mt-0.5 text-[10px] font-semibold text-emerald-300">
+                  SCAN: {hud.scannedTargetInfo}
+                </p>
+              )}
               {hud.hazardActive && (
                 <p className="mt-0.5 text-[10px] font-bold text-rose-400">
                   ⚠ {activePlanet.hazardLabel}
@@ -1042,6 +1100,24 @@ export const GameView: React.FC<GameViewProps> = ({
               }`}
             >
               <Gamepad2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal('CHARACTERS')}
+              title="Switch Character (20 Heroes)"
+              data-testid="hud_characters_button"
+              className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-cyan-300 hover:border-white"
+            >
+              <Users className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal('SETTINGS')}
+              title="Game Settings"
+              data-testid="hud_settings_button"
+              className="hidden h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-slate-200 hover:border-white sm:flex"
+            >
+              <Settings className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -1198,9 +1274,29 @@ export const GameView: React.FC<GameViewProps> = ({
           <TouchJoystick onMove={handleJoystickMove} />
 
           <div className="fixed right-3 bottom-[3.75rem] z-30 flex flex-col items-end gap-1.5 sm:right-4 sm:bottom-20 sm:gap-2">
-            {/* Contextual Combat / Throwable / Reload Row */}
-            {(hud.isHeldThrowable || hud.isHeldBlaster || hud.isHeldSpecialUsable) && (
+            {/* Contextual Combat / Throwable / Reload / Character Ability Row */}
+            {(hud.isHeldThrowable || hud.isHeldBlaster || hud.isHeldSpecialUsable || hud.hasActiveAbility) && (
               <div className="flex items-center gap-1.5 sm:gap-2">
+                {hud.hasActiveAbility && (
+                  <button
+                    type="button"
+                    aria-label="Trigger Character Ability"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sessionRef.current?.triggerCharacterAbility();
+                    }}
+                    className={`flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 bg-black/65 text-[9px] font-bold active:bg-violet-500/35 ${
+                      (hud.abilityCooldownRemaining ?? 0) > 0
+                        ? 'border-slate-500 text-slate-400'
+                        : 'border-violet-400 text-violet-200'
+                    }`}
+                  >
+                    <Zap className="h-4 w-4" />
+                    {(hud.abilityCooldownRemaining ?? 0) > 0
+                      ? `${Math.ceil(hud.abilityCooldownRemaining ?? 0)}s`
+                      : 'SKILL'}
+                  </button>
+                )}
                 {hud.isHeldThrowable && (
                   <button
                     type="button"

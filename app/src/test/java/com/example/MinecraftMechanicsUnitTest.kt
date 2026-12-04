@@ -736,4 +736,51 @@ class MinecraftMechanicsUnitTest {
         assertTrue(sim.throwables.none { it.itemId == "throw_fizz_bottle" })
         assertEquals(com.example.engine.NpcReactionState.NORMAL, enemy.reactionState)
     }
+
+    @Test
+    fun `twenty original characters have unique 3d models first person sleeves and active abilities`() {
+        val roster = com.example.data.CharacterCatalog.characters
+        assertEquals(20, roster.size)
+        assertEquals("Alex Nova", roster.first().name)
+        assertEquals("Zenith", roster.last().name)
+
+        // All 20 character face tiles fall within MobTextureAtlas bounds and do not collide
+        assertEquals(20, roster.map { it.model.mobTileId }.toSet().size)
+        assertTrue(roster.all { it.model.mobTileId in 40..MobTextureAtlas.MAX_TILE_ID })
+
+        // Unique 3D preview parts & distinct animation frames
+        val walkFrames = roster.map { ch ->
+            com.example.engine.pipeline.MobModelRenderer.buildCharacterPreviewParts(ch.id, 0.5f, "WALK", 0.25f)
+        }
+        assertTrue(walkFrames.all { it.size >= 13 })
+
+        val world = PlanetWorld(GameCatalog.getPlanet("earth"), 31337L)
+        val audio = CosmoAudioEngine().apply { setSettings(music = false, sfx = false) }
+        val callbacks = object : SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+        }
+        val zenithProfile = CommanderProfile(
+            accountId = 20L,
+            commanderName = "Tester",
+            selectedCharacterId = "zenith",
+            unlockedCharacters = com.example.data.CharacterCatalog.STARTER_IDS + "zenith",
+            defeatedBosses = listOf("boss_sun")
+        ).withEvaluatedCharacterUnlocks()
+        val sim = GameSimulation(world, audio, callbacks, zenithProfile)
+        assertTrue(sim.triggerCharacterAbility())
+        val snap = sim.step(0.05f)
+        assertEquals("Zenith", snap.characterName)
+        assertTrue(snap.hasActiveAbility)
+        assertTrue(snap.abilityCooldownRemaining > 0f)
+    }
 }

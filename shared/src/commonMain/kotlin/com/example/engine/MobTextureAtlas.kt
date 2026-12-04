@@ -9,7 +9,7 @@ import com.example.colorRed
 object MobTextureAtlas {
     const val ATLAS_SIZE = 256
     const val TILE_SIZE = 32
-    const val MAX_TILE_ID = 39
+    const val MAX_TILE_ID = 59
 
     data class TileRect(val u0: Float, val v0: Float, val u1: Float, val v1: Float) {
         val uSize: Float get() = u1 - u0
@@ -154,6 +154,137 @@ object MobTextureAtlas {
             30 -> if (py in 3..4 && px in 2..5) 0xFF67E8F9.toInt() else shade(0xFF155E75.toInt(), noise) // Glacier Stalker (Uranus)
             31 -> if (py == 3 && (px == 2 || px == 5)) 0xFF00F5D4.toInt() else shade(0xFF1E3A8A.toInt(), noise) // Abyssal Drifter (Neptune)
             32 -> if (py in 2..4 && px in 2..5) 0xFF00F5D4.toInt() else shade(0xFF1D4ED8.toInt(), noise) // Trident Guard (Neptune)
+            40 -> when { // 1. Alex Nova - Spiky brown hair, bright cyan explorer eyes, headset mic
+                py <= 1 || (py == 2 && (px == 0 || px == 7)) -> shade(0xFF4A2C1D.toInt(), noise)
+                py == 3 && (px == 1 || px == 2 || px == 5 || px == 6) -> if (px == 2 || px == 5) 0xFF06B6D4.toInt() else 0xFFFFFFFF.toInt()
+                py == 4 && px in 3..4 -> 0xFFB88462.toInt()
+                py == 6 && px in 2..5 -> 0xFF7C3AED.toInt()
+                py == 5 && px == 0 -> 0xFFF59E0B.toInt()
+                else -> shade(0xFFE2B592.toInt(), noise)
+            }
+            41 -> when { // 2. Luna Star - Violet twin bangs, starlight magenta eyes
+                py <= 1 || (py <= 4 && (px == 0 || px == 7)) -> shade(0xFF6D28D9.toInt(), noise)
+                py == 1 && px in 3..4 -> 0xFFFDE047.toInt()
+                py == 3 && (px == 1 || px == 2 || px == 5 || px == 6) -> if (px == 2 || px == 5) 0xFFEC4899.toInt() else 0xFFFFFFFF.toInt()
+                py == 6 && px in 3..4 -> 0xFFBE185D.toInt()
+                else -> shade(0xFFEBC3A2.toInt(), noise)
+            }
+            42 -> when { // 3. Orion - Astronaut pressurized helmet + reflective amber-cyan visor
+                py == 0 || py == 7 || px == 0 || px == 7 -> shade(0xFFE2E8F0.toInt(), noise)
+                py in 2..4 && px in 1..6 -> if (py == 2 && px in 2..3) 0xFFE0F2FE.toInt() else shade(0xFFF59E0B.toInt(), noise)
+                py in 5..6 && px in 2..5 -> shade(0xFF334155.toInt(), noise)
+                else -> shade(0xFFCBD5E1.toInt(), noise)
+            }
+            43 -> when { // 4. Blaze - Spiked scarlet war-paint & fierce ember eyes
+                py <= 1 -> shade(0xFF7F1D1D.toInt(), noise)
+                py == 3 && (px == 1 || px == 2 || px == 5 || px == 6) -> 0xFFFEF08A.toInt()
+                py == 4 && (px == 1 || px == 6) -> 0xFFDC2626.toInt()
+                py == 6 && px in 2..5 -> 0xFFF97316.toInt()
+                else -> shade(0xFFC68B64.toInt(), noise)
+            }
+            44 -> when { // 5. Byte - Robot brushed steel plate & glowing cyan LED visor strip
+                py == 0 || py == 7 || px == 0 || px == 7 -> shade(0xFF334155.toInt(), noise)
+                py == 3 && px in 1..6 -> if (px == 2 || px == 5) 0xFF00F5D4.toInt() else 0xFF0EA5E9.toInt()
+                py == 5 && px in 2..5 -> if ((px + py) % 2 == 0) 0xFF00F5D4.toInt() else 0xFF1E293B.toInt()
+                else -> shade(0xFF94A3B8.toInt(), noise)
+            }
+            45 -> when { // 6. Zorak - Green alien skin & large glossy black oval eyes
+                py in 2..4 && (px in 1..2 || px in 5..6) -> if (py == 2 && (px == 1 || px == 5)) 0xFFD9F99D.toInt() else 0xFF09090B.toInt()
+                py == 6 && px in 3..4 -> 0xFF14532D.toInt()
+                py == 0 && (px == 2 || px == 5) -> 0xFFA3E635.toInt()
+                else -> shade(0xFF4ADE80.toInt(), noise)
+            }
+            46 -> when { // 7. Dr. Atom - Silver hair, oversized cyan scientist goggles, mustache
+                py <= 1 -> shade(0xFFE2E8F0.toInt(), noise)
+                py in 2..3 && (px in 1..2 || px in 5..6) -> 0xFF38BDF8.toInt()
+                py in 2..3 && px in 3..4 -> 0xFF92400E.toInt()
+                py == 5 && px in 2..5 -> 0xFFCBD5E1.toInt()
+                else -> shade(0xFFE5B897.toInt(), noise)
+            }
+            47 -> when { // 8. Nova - Amber welding helmet hairline, cyan HUD monovisor, grease mark
+                py <= 1 -> shade(0xFFD97706.toInt(), noise)
+                py == 3 && px in 4..6 -> 0xFF22D3EE.toInt()
+                py == 3 && px in 1..2 -> if (px == 2) 0xFF0284C7.toInt() else 0xFFFFFFFF.toInt()
+                py == 5 && px == 1 -> 0xFF475569.toInt()
+                py == 6 && px in 2..5 -> 0xFF78350F.toInt()
+                else -> shade(0xFFD9A37C.toInt(), noise)
+            }
+            48 -> when { // 9. Rex - Tactical olive helmet & focused green combat visor
+                py <= 2 -> shade(0xFF365314.toInt(), noise)
+                py == 3 && px in 1..6 -> if (px in 2..5) 0xFF84CC16.toInt() else 0xFF1E293B.toInt()
+                py == 6 && px in 2..5 -> 0xFF475569.toInt()
+                else -> shade(0xFFD49D76.toInt(), noise)
+            }
+            49 -> when { // 10. Shadow - Full midnight ninja hood with exposed intense crimson-white eyes
+                py == 3 && px in 1..6 -> when (px) {
+                    1, 6 -> 0xFFFFFFFF.toInt()
+                    2, 5 -> 0xFFEF4444.toInt()
+                    else -> 0xFFD5A98A.toInt()
+                }
+                py >= 5 -> shade(0xFF991B1B.toInt(), noise)
+                else -> shade(0xFF0F172A.toInt(), noise)
+            }
+            50 -> when { // 11. Frost - Glacial ice face with glowing aurora-cyan eyes
+                py <= 1 -> 0xFFE0F2FE.toInt()
+                py == 3 && (px in 1..2 || px in 5..6) -> 0xFF67E8F9.toInt()
+                py == 6 && px in 2..5 -> 0xFF0369A1.toInt()
+                else -> shade(0xFFBAE6FD.toInt(), noise)
+            }
+            51 -> when { // 12. Inferno - Molten obsidian mask with blazing solar-gold eyes & magma cracks
+                py == 3 && (px in 1..2 || px in 5..6) -> 0xFFFACC15.toInt()
+                (px + py) % 5 == 0 -> 0xFFF97316.toInt()
+                py == 6 && px in 2..5 -> 0xFFEF4444.toInt()
+                else -> shade(0xFF292524.toInt(), noise)
+            }
+            52 -> when { // 13. Skyler - Leather aviator cap & sky-blue reflection flight goggles
+                py <= 1 -> shade(0xFF78350F.toInt(), noise)
+                py in 2..3 && (px in 1..2 || px in 5..6) -> if (py == 2) 0xFFBAE6FD.toInt() else 0xFF0284C7.toInt()
+                py == 2 && px in 3..4 -> 0xFF451A03.toInt()
+                py == 6 && px in 2..5 -> 0xFF9A3412.toInt()
+                else -> shade(0xFFE6BC98.toInt(), noise)
+            }
+            53 -> when { // 14. Terra - Leafy emerald brow & bright forest-emerald eyes
+                py <= 1 -> shade(0xFF15803D.toInt(), noise)
+                py == 2 && (px == 0 || px == 7) -> 0xFF4ADE80.toInt()
+                py == 3 && (px == 1 || px == 2 || px == 5 || px == 6) -> if (px == 2 || px == 5) 0xFF16A34A.toInt() else 0xFFFFFFFF.toInt()
+                py == 6 && px in 3..4 -> 0xFF78350F.toInt()
+                else -> shade(0xFFD9B28C.toInt(), noise)
+            }
+            54 -> when { // 15. Eclipse - Luminous astral hood & glowing magenta-violet arcane eyes
+                py <= 1 || px == 0 || px == 7 -> shade(0xFF4C1D95.toInt(), noise)
+                py == 3 && (px in 1..2 || px in 5..6) -> 0xFFE879F9.toInt()
+                py == 5 && px in 3..4 -> 0xFFC084FC.toInt()
+                else -> shade(0xFF1E1B4B.toInt(), noise)
+            }
+            55 -> when { // 16. Titan - Heavy riveted iron helmet & glowing orange battle-slit eyes
+                py <= 2 -> shade(0xFF475569.toInt(), noise)
+                py == 3 && px in 1..6 -> if (px == 2 || px == 5) 0xFFFB923C.toInt() else 0xFF0F172A.toInt()
+                py >= 5 && px in 2..5 -> shade(0xFF334155.toInt(), noise)
+                else -> shade(0xFF94A3B8.toInt(), noise)
+            }
+            56 -> when { // 17. Pixel - Cute retro CRT screen face with glowing yellow pixel eyes & smile
+                py == 0 || py == 7 || px == 0 || px == 7 -> shade(0xFF06B6D4.toInt(), noise)
+                py in 2..3 && (px == 2 || px == 5) -> 0xFFFDE047.toInt()
+                py == 5 && px in 2..5 -> 0xFF22D3EE.toInt()
+                else -> shade(0xFF083344.toInt(), noise)
+            }
+            57 -> when { // 18. Cipher - Digital green hood & neon matrix code visor
+                py <= 1 || px == 0 || px == 7 -> shade(0xFF064E3B.toInt(), noise)
+                py in 3..4 && px in 1..6 -> if ((px + py) % 2 == 0) 0xFF4ADE80.toInt() else 0xFF15803D.toInt()
+                else -> shade(0xFF022C22.toInt(), noise)
+            }
+            58 -> when { // 19. Phantom - Abyssal spectral veil with twin floating lavender eyes
+                py == 3 && (px in 1..2 || px in 5..6) -> 0xFFE9D5FF.toInt()
+                py == 1 && px in 3..4 -> 0xFFA855F7.toInt()
+                else -> shade(0xFF09090B.toInt(), noise)
+            }
+            59 -> when { // 20. Zenith - Golden celestial visage with radiant cyan cosmic eyes & star crest
+                py == 0 -> 0xFFFDE047.toInt()
+                py == 1 -> 0xFFF59E0B.toInt()
+                py == 3 && (px in 1..2 || px in 5..6) -> 0xFF00F5D4.toInt()
+                py == 5 && px in 3..4 -> 0xFF38BDF8.toInt()
+                else -> shade(0xFF312E81.toInt(), noise)
+            }
             else -> shade(0xFF64748B.toInt(), noise)
         }
     }

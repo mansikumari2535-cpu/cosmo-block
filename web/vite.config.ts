@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      'cosmo-shared': path.resolve(__dirname, '../shared/build/dist/js/productionLibrary/cosmo-shared.mjs'),
+      'cosmo-shared': path.resolve(__dirname, './src/vendor/cosmo-shared/cosmo-shared.mjs'),
     },
   },
   server: {

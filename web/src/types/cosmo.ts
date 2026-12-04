@@ -109,6 +109,35 @@ export interface InventorySlot {
   count: number;
 }
 
+export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH';
+
+export interface CharacterDef {
+  id: string;
+  number: number;
+  name: string;
+  title: string;
+  description: string;
+  category: string;
+  categoryLabel: string;
+  rarity: string;
+  rarityLabel: string;
+  unlockedByDefault: boolean;
+  unlockSummary: string;
+  passivePerkTitle: string;
+  passivePerkSummary: string;
+  activeAbilityTitle: string;
+  activeAbilitySummary: string;
+  abilityCooldownSec: number;
+  hasActiveAbility: boolean;
+  primaryHex: string;
+  secondaryHex: string;
+  accentHex: string;
+  visorHex: string;
+  skinHex: string;
+  hairHex: string;
+  accessory: string;
+}
+
 export interface CommanderProfileApi {
   accountId?: number;
   commanderName: string;
@@ -146,6 +175,23 @@ export interface CommanderProfileApi {
   suitUpgrade: number;
   furnaceUpgrade: number;
   selectedHotbarIndex?: number;
+  selectedCharacterId?: string;
+  unlockedCharactersCsv?: string;
+  graphicsQuality?: GraphicsQuality;
+  musicVolume?: number;
+  sfxVolume?: number;
+  lookSensitivity?: number;
+  touchControlsEnabled?: boolean;
+}
+
+export interface SavedWorldMeta {
+  worldId: string;
+  name: string;
+  seed: number;
+  gameMode: 'SURVIVAL' | 'CREATIVE';
+  activePlanetId: string;
+  createdAtMs: number;
+  lastPlayedAtMs: number;
 }
 
 export interface HudSnapshot {
@@ -196,6 +242,15 @@ export interface HudSnapshot {
   reserveAmmoCount?: number;
   isReloading?: boolean;
   reloadProgress?: number;
+  selectedCharacterId?: string;
+  characterName?: string;
+  abilityName?: string;
+  hasActiveAbility?: boolean;
+  abilityCooldownRemaining?: number;
+  cloakActive?: boolean;
+  scannedTargetInfo?: string | null;
+  ambientVisionBoost?: number;
+  graphicsQuality?: GraphicsQuality;
 }
 
 export interface AtmosphereState {

@@ -233,6 +233,13 @@ internal fun CommanderProfile.toEntity(nowMs: Long): CommanderProgressEntity {
         musicEnabled = musicEnabled,
         sfxEnabled = sfxEnabled,
         thirdPersonCamera = thirdPersonCamera,
+        selectedCharacterId = activeCharacter().id,
+        unlockedCharactersCsv = unlockedCharacters.joinToString(","),
+        graphicsQuality = graphicsQuality,
+        musicVolume = musicVolume,
+        sfxVolume = sfxVolume,
+        lookSensitivity = lookSensitivity,
+        touchControlsEnabled = touchControlsEnabled,
         updatedAtMs = nowMs
     )
 }
@@ -241,6 +248,7 @@ internal fun CommanderProgressEntity.toDomain(): CommanderProfile {
     val armorParts = armorEncoded.split('|')
     val upgradeParts = armorParts.getOrElse(4) { "" }.split(',')
     val fSlots = decodeSlots(furnaceEncoded, 3)
+    val unlockedChars = decodeCsv(unlockedCharactersCsv).ifEmpty { CharacterCatalog.STARTER_IDS }
     return CommanderProfile(
         accountId = accountId,
         commanderName = commanderName,
@@ -273,8 +281,15 @@ internal fun CommanderProgressEntity.toDomain(): CommanderProfile {
         weaponUpgradeLevel = upgradeParts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, CommanderProfile.MAX_UPGRADE_LEVEL) ?: 0,
         armorUpgradeLevel = upgradeParts.getOrNull(2)?.toIntOrNull()?.coerceIn(0, CommanderProfile.MAX_UPGRADE_LEVEL) ?: 0,
         suitUpgradeLevel = upgradeParts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, CommanderProfile.MAX_UPGRADE_LEVEL) ?: 0,
-        furnaceUpgradeLevel = upgradeParts.getOrNull(4)?.toIntOrNull()?.coerceIn(0, CommanderProfile.MAX_UPGRADE_LEVEL) ?: 0
-    )
+        furnaceUpgradeLevel = upgradeParts.getOrNull(4)?.toIntOrNull()?.coerceIn(0, CommanderProfile.MAX_UPGRADE_LEVEL) ?: 0,
+        selectedCharacterId = CharacterCatalog.normalizeSelectedCharacter(selectedCharacterId, unlockedChars),
+        unlockedCharacters = unlockedChars,
+        graphicsQuality = graphicsQuality.ifBlank { "MEDIUM" },
+        musicVolume = musicVolume.coerceIn(0f, 1f),
+        sfxVolume = sfxVolume.coerceIn(0f, 1f),
+        lookSensitivity = lookSensitivity.coerceIn(0.25f, 3.0f),
+        touchControlsEnabled = touchControlsEnabled
+    ).withEvaluatedCharacterUnlocks()
 }
 
 internal fun encodeSlots(slots: List<InventorySlot>, size: Int): String {

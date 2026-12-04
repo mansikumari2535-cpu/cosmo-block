@@ -4,11 +4,13 @@ package com.example.web
 
 import com.example.argbColor
 import com.example.audio.CosmoAudioSink
+import com.example.colorAlpha
 import com.example.colorBlue
 import com.example.colorGreen
 import com.example.colorRed
 import com.example.data.ArmorSlot
 import com.example.data.BlockType
+import com.example.data.CharacterCatalog
 import com.example.data.CommanderProfile
 import com.example.data.CraftingRecipe
 import com.example.data.EnderPokemonPokedex
@@ -247,6 +249,87 @@ object CosmoWebBridge {
         }
         return com.example.data.ProfileCodec.encodeSlots(slots)
     }
+
+    fun getCharactersCatalogJson(): String {
+        val sb = StringBuilder(12288)
+        sb.append("[")
+        val emptyProfile = CommanderProfile()
+        CharacterCatalog.characters.forEachIndexed { idx, ch ->
+            if (idx > 0) sb.append(',')
+            val m = ch.model
+            val req = ch.progressProvider(emptyProfile).requirementLabel
+            val cooldownSec = when (ch.id) {
+                "phantom" -> 16
+                "zenith" -> 14
+                else -> 0
+            }
+            sb.append("{")
+            sb.append("\"id\":\"${escapeJson(ch.id)}\",")
+            sb.append("\"number\":${ch.order},")
+            sb.append("\"name\":\"${escapeJson(ch.name)}\",")
+            sb.append("\"title\":\"${escapeJson(ch.title)}\",")
+            sb.append("\"description\":\"${escapeJson(ch.bio)}\",")
+            sb.append("\"category\":\"${ch.category.name}\",")
+            sb.append("\"categoryLabel\":\"${escapeJson(ch.category.label)}\",")
+            sb.append("\"rarity\":\"${ch.rarity.name}\",")
+            sb.append("\"rarityLabel\":\"${escapeJson(ch.rarity.label)}\",")
+            sb.append("\"unlockedByDefault\":${ch.starterUnlocked},")
+            sb.append("\"unlockSummary\":\"${escapeJson(req)}\",")
+            sb.append("\"passivePerkTitle\":\"${escapeJson(ch.abilityName)}\",")
+            sb.append("\"passivePerkSummary\":\"${escapeJson(ch.abilityDescription)}\",")
+            sb.append("\"activeAbilityTitle\":\"${escapeJson(ch.abilityName)}\",")
+            sb.append("\"activeAbilitySummary\":\"${escapeJson(ch.abilityDescription)}\",")
+            sb.append("\"abilityCooldownSec\":$cooldownSec,")
+            sb.append("\"hasActiveAbility\":${ch.hasActiveAbility},")
+            sb.append("\"primaryHex\":\"${argbToCssHex(m.primaryArgb)}\",")
+            sb.append("\"secondaryHex\":\"${argbToCssHex(m.secondaryArgb)}\",")
+            sb.append("\"accentHex\":\"${argbToCssHex(m.accentArgb)}\",")
+            sb.append("\"visorHex\":\"${argbToCssHex(m.accentArgb)}\",")
+            sb.append("\"skinHex\":\"${argbToCssHex(m.skinArgb)}\",")
+            sb.append("\"hairHex\":\"${argbToCssHex(m.secondaryArgb)}\",")
+            sb.append("\"accessory\":\"${m.accessory.name}\"")
+            sb.append("}")
+        }
+        sb.append("]")
+        return sb.toString()
+    }
+
+    fun getCharacterPreviewParts(
+        characterId: String,
+        animTimeSec: Float,
+        animMode: String,
+        yawRad: Float
+    ): FloatArray {
+        val mode = when (animMode.uppercase()) {
+            "WALK", "RUN", "JUMP", "INTERACT", "IDLE" -> animMode.uppercase()
+            else -> "IDLE"
+        }
+        val parts = MobModelRenderer.buildCharacterPreviewParts(characterId, animTimeSec, mode, yawRad)
+        val out = FloatArray(parts.size * 20)
+        parts.forEachIndexed { idx, p ->
+            val off = idx * 20
+            val textured = if (p.bodyTileId >= 0) 1f else 0f
+            out[off + 0] = textured
+            out[off + 1] = p.x
+            out[off + 2] = p.y
+            out[off + 3] = p.z
+            out[off + 4] = p.sx
+            out[off + 5] = p.sy
+            out[off + 6] = p.sz
+            out[off + 7] = p.yawRad
+            out[off + 8] = p.r
+            out[off + 9] = p.g
+            out[off + 10] = p.b
+            out[off + 11] = if (p.unlit) 1f else 0f
+            if (p.bodyTileId >= 0) {
+                val br = MobTextureAtlas.tileRect(p.bodyTileId)
+                val fr = MobTextureAtlas.tileRect(if (p.frontTileId >= 0) p.frontTileId else p.bodyTileId)
+                out[off + 12] = br.u0; out[off + 13] = br.v0; out[off + 14] = br.u1; out[off + 15] = br.v1
+                out[off + 16] = fr.u0; out[off + 17] = fr.v0; out[off + 18] = fr.u1; out[off + 19] = fr.v1
+            }
+        }
+        return out
+    }
 }
 
 @JsExport
@@ -453,15 +536,25 @@ class WebGameSession(
         furnaceUpgrade: Int,
         planetSeed: Double,
         deltaKeys: Array<String>,
-        deltaValues: Array<Int>
+        deltaValues: Array<Int>,
+        selectedCharacterId: String = CharacterCatalog.DEFAULT_CHARACTER_ID,
+        unlockedCharactersCsv: String = "",
+        graphicsQuality: String = "MEDIUM",
+        musicVolume: Float = 0.70f,
+        sfxVolume: Float = 0.85f,
+        lookSensitivity: Float = 1.0f,
+        touchControlsEnabled: Boolean = true
     ) {
         val slots = com.example.data.ProfileCodec.decodeSlots(slotsEncoded, CommanderProfile.TOTAL_SLOTS)
         val chest = com.example.data.ProfileCodec.decodeSlots(chestEncoded, CommanderProfile.CHEST_SLOTS)
         val fIn = com.example.data.ProfileCodec.decodeSlots(furnaceInEncoded, 1).firstOrNull() ?: InventorySlot()
         val fFuel = com.example.data.ProfileCodec.decodeSlots(furnaceFuelEncoded, 1).firstOrNull() ?: InventorySlot()
         val fOut = com.example.data.ProfileCodec.decodeSlots(furnaceOutEncoded, 1).firstOrNull() ?: InventorySlot()
+        val decodedUnlockedChars = com.example.data.ProfileCodec.decodeCsv(unlockedCharactersCsv)
+            .ifEmpty { CharacterCatalog.STARTER_IDS }
+        val normalizedCharId = CharacterCatalog.normalizeSelectedCharacter(selectedCharacterId, decodedUnlockedChars)
 
-        profile = CommanderProfile(
+        val baseProfile = CommanderProfile(
             commanderName = commanderName.ifBlank { "Steve" },
             gameMode = if (gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE.name else GameMode.SURVIVAL.name,
             activePlanetId = activePlanetId.ifBlank { "earth" },
@@ -469,8 +562,8 @@ class WebGameSession(
             equippedToolId = equippedToolId.ifBlank { "tool_wood_pick" },
             xp = xp.toLong(),
             level = level.toLong().coerceAtLeast(1L),
-            health = health.toLong().coerceIn(1L, 40L),
-            maxHealth = maxHealth.toLong().coerceIn(20L, 40L),
+            health = health.toLong().coerceIn(1L, 48L),
+            maxHealth = maxHealth.toLong().coerceIn(20L, 48L),
             hunger = hunger.toLong().coerceIn(0L, 20L),
             helmetId = helmetId,
             chestplateId = chestplateId,
@@ -492,8 +585,16 @@ class WebGameSession(
             weaponUpgradeLevel = weaponUpgrade.coerceIn(0, 5),
             armorUpgradeLevel = armorUpgrade.coerceIn(0, 5),
             suitUpgradeLevel = suitUpgrade.coerceIn(0, 5),
-            furnaceUpgradeLevel = furnaceUpgrade.coerceIn(0, 5)
+            furnaceUpgradeLevel = furnaceUpgrade.coerceIn(0, 5),
+            selectedCharacterId = normalizedCharId,
+            unlockedCharacters = decodedUnlockedChars,
+            graphicsQuality = graphicsQuality.ifBlank { "MEDIUM" },
+            musicVolume = musicVolume.coerceIn(0f, 1f),
+            sfxVolume = sfxVolume.coerceIn(0f, 1f),
+            lookSensitivity = lookSensitivity.coerceIn(0.25f, 3.0f),
+            touchControlsEnabled = touchControlsEnabled
         )
+        profile = baseProfile.withEvaluatedCharacterUnlocks()
 
         val deltaMap = LinkedHashMap<String, Long>(deltaKeys.size)
         for (i in deltaKeys.indices) {
@@ -661,7 +762,7 @@ class WebGameSession(
         }
 
         if (simulation.thirdPersonCamera) {
-            MobModelRenderer.drawPlayerSteve(simulation, drawer)
+            MobModelRenderer.drawPlayerCharacter(simulation, drawer)
         }
         for (tnt in simulation.snapshotTnts()) {
             val flash = ((tnt.fuse * 10f).toInt() % 2 == 0)
@@ -764,26 +865,32 @@ class WebGameSession(
         val bobY = sin(simulation.walkAnim) * 0.024f
         val itemId = simulation.heldItemId
 
-        val sc = simulation.suitColor
-        val sr = (colorRed(sc) / 255f).coerceIn(0.18f, 0.92f)
-        val sg = (colorGreen(sc) / 255f).coerceIn(0.18f, 0.92f)
-        val sb = (colorBlue(sc) / 255f).coerceIn(0.24f, 0.98f)
-        // Warm Minetest-style skin tone for forearm/hand
-        val skinR = 0.87f
-        val skinG = 0.69f
-        val skinB = 0.54f
+        val armStyle = MobModelRenderer.firstPersonArmStyle(simulation.selectedCharacterId, simulation.suitColor)
+        val charSkin = CharacterCatalog.getById(simulation.selectedCharacterId).model.skinArgb
+        val cloakMix = if (simulation.phantomCloakTimer > 0f) 0.45f else 0f
+        fun tintCloak(base: Float, glow: Float): Float = base * (1f - cloakMix) + glow * cloakMix
+
+        val sr = tintCloak(armStyle.sleeveR, 0.35f).coerceIn(0.14f, 1.0f)
+        val sg = tintCloak(armStyle.sleeveG, 0.88f).coerceIn(0.14f, 1.0f)
+        val sb = tintCloak(armStyle.sleeveB, 0.98f).coerceIn(0.18f, 1.0f)
+        val skinR = tintCloak(colorRed(charSkin) / 255f, 0.40f)
+        val skinG = tintCloak(colorGreen(charSkin) / 255f, 0.90f)
+        val skinB = tintCloak(colorBlue(charSkin) / 255f, 0.98f)
+        val glR = tintCloak(armStyle.handR, 0.45f)
+        val glG = tintCloak(armStyle.handG, 0.94f)
+        val glB = tintCloak(armStyle.handB, 1.0f)
+        val armScale = armStyle.thicknessScale
 
         if (itemId.isBlank()) {
-            // Empty player arm + hand + suit sleeve cuff (never a block or stick)
+            // Character-specific first-person forearm + glove/hand + suit sleeve cuff
             val ax = 0.44f + bobX - swing * 0.16f
             val ay = -0.34f + bobY - swing * 0.10f
             val az = -0.60f - swing * 0.14f
             val rx = -58f - swing * 38f
             val ry = 22f + swing * 16f
-            // Forearm / hand
-            pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.06f, 0f, 0.14f, 0.30f, 0.14f, skinR, skinG, skinB)
-            // Sleeve cuff
-            pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.14f, 0f, 0.16f, 0.18f, 0.16f, sr, sg, sb)
+            pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.13f, 0f, 0.135f * armScale, 0.13f, 0.135f * armScale, glR, glG, glB)
+            pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, 0.01f, 0f, 0.135f * armScale, 0.16f, 0.135f * armScale, skinR, skinG, skinB)
+            pushLocalFirstPersonPart(0f, ax, ay, az, rx, ry, 0f, -0.14f, 0f, 0.155f * armScale, 0.18f, 0.155f * armScale, sr, sg, sb)
             return
         }
 
@@ -980,11 +1087,129 @@ class WebGameSession(
     fun setJumpPressed(pressed: Boolean) { simulation.jumpPressed = pressed }
     fun setFlyDownPressed(pressed: Boolean) { simulation.flyDownPressed = pressed }
     fun setMiningHeld(held: Boolean) { simulation.isMiningHeld = held }
-    fun addLookDelta(dx: Float, dy: Float) { simulation.addLookDelta(dx, dy) }
+    fun addLookDelta(dx: Float, dy: Float) {
+        val sens = profile.lookSensitivity.coerceIn(0.25f, 3.0f)
+        simulation.addLookDelta(dx * sens, dy * sens)
+    }
     fun triggerPrimaryAction() { simulation.triggerPrimaryAction() }
     fun triggerSecondaryAction() { simulation.triggerPlaceOrInteract() }
     fun triggerThrow(): Boolean = simulation.triggerThrowHeldItem()
     fun reloadWeapon(): Boolean = simulation.reloadWeapon()
+    fun triggerCharacterAbility(): Boolean {
+        val ok = simulation.triggerCharacterAbility()
+        if (ok) {
+            val ch = profile.activeCharacter()
+            uiEventCallback("toast", "${ch.abilityName} activated!")
+        } else {
+            val ch = profile.activeCharacter()
+            if (ch.hasActiveAbility) {
+                val rem = kotlin.math.ceil(simulation.characterAbilityCooldown.toDouble()).toInt()
+                uiEventCallback("toast", "${ch.abilityName} recharging (${rem}s)")
+            } else {
+                uiEventCallback("toast", "${ch.name}: ${ch.abilityName} is always active")
+            }
+        }
+        return ok
+    }
+
+    fun selectCharacter(characterId: String): Boolean {
+        val def = CharacterCatalog.getById(characterId)
+        val isCreative = profile.gameMode == GameMode.CREATIVE.name
+        val unlocked = isCreative || def.starterUnlocked || def.id in profile.unlockedCharacters
+        if (!unlocked) {
+            uiEventCallback("toast", "Locked: ${def.progressProvider(profile).requirementLabel}")
+            return false
+        }
+        val nextUnlocked = if (def.id in profile.unlockedCharacters) {
+            profile.unlockedCharacters
+        } else {
+            profile.unlockedCharacters + def.id
+        }
+        val nextMaxHp = profile.copy(selectedCharacterId = def.id, unlockedCharacters = nextUnlocked).effectiveMaxHealth()
+        profile = profile.copy(
+            selectedCharacterId = def.id,
+            unlockedCharacters = nextUnlocked,
+            maxHealth = nextMaxHp,
+            health = profile.health.coerceIn(1L, nextMaxHp)
+        )
+        applyProfileToSimulation()
+        audioSink.playLevelUp()
+        profileDirty = true
+        uiEventCallback("toast", "Selected ${def.name} - ${def.title}")
+        uiEventCallback("profileChanged", getProfileJson())
+        return true
+    }
+
+    fun updateSettings(
+        graphicsQuality: String,
+        musicVolume: Float,
+        sfxVolume: Float,
+        lookSensitivity: Float,
+        touchControlsEnabled: Boolean,
+        thirdPersonCamera: Boolean
+    ) {
+        val q = when (graphicsQuality.uppercase()) {
+            "LOW", "MEDIUM", "HIGH" -> graphicsQuality.uppercase()
+            else -> "MEDIUM"
+        }
+        val mVol = musicVolume.coerceIn(0f, 1f)
+        val sVol = sfxVolume.coerceIn(0f, 1f)
+        val next = profile.copy(
+            graphicsQuality = q,
+            musicVolume = mVol,
+            sfxVolume = sVol,
+            musicEnabled = mVol > 0.01f,
+            sfxEnabled = sVol > 0.01f,
+            lookSensitivity = lookSensitivity.coerceIn(0.25f, 3.0f),
+            touchControlsEnabled = touchControlsEnabled,
+            thirdPersonCamera = thirdPersonCamera
+        )
+        profile = next
+        simulation.thirdPersonCamera = thirdPersonCamera
+        audioSink.setSettings(next.musicEnabled, next.sfxEnabled)
+        profileDirty = true
+        uiEventCallback("profileChanged", getProfileJson())
+    }
+
+    fun resetNewGame(modeName: String) {
+        val m = if (modeName == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL
+        val preservedChars = profile.unlockedCharacters.ifEmpty { CharacterCatalog.STARTER_IDS }
+        val freshUnlockedPlanets = if (m == GameMode.CREATIVE) GameCatalog.planets.map { it.id } else listOf("earth")
+        val fresh = CommanderProfile(
+            commanderName = profile.commanderName,
+            gameMode = m.name,
+            activePlanetId = "earth",
+            unlockedPlanets = freshUnlockedPlanets,
+            selectedCharacterId = profile.selectedCharacterId,
+            unlockedCharacters = preservedChars,
+            graphicsQuality = profile.graphicsQuality,
+            musicEnabled = profile.musicEnabled,
+            sfxEnabled = profile.sfxEnabled,
+            musicVolume = profile.musicVolume,
+            sfxVolume = profile.sfxVolume,
+            lookSensitivity = profile.lookSensitivity,
+            touchControlsEnabled = profile.touchControlsEnabled,
+            thirdPersonCamera = profile.thirdPersonCamera
+        ).withEvaluatedCharacterUnlocks()
+        val adjustedMaxHp = fresh.effectiveMaxHealth()
+        profile = fresh.copy(health = adjustedMaxHp, maxHealth = adjustedMaxHp)
+        selectedHotbarIndex = 0
+        val newSeed = (kotlin.math.abs(profile.commanderName.hashCode().toLong()) + 9001L + (lastHud.worldSeed and 0xFFFL))
+        world = PlanetWorld(GameCatalog.getPlanet("earth"), newSeed, emptyMap())
+        simulation = GameSimulation(world, audioSink, simCallbacks, profile)
+        builtChunkVersions.clear()
+        applyProfileToSimulation()
+        simulation.flyMode = (m == GameMode.CREATIVE)
+        audioSink.setSettings(profile.musicEnabled, profile.sfxEnabled)
+        audioSink.setEnvironment(world.planet.orderIndex, false)
+        profileDirty = true
+        worldDirty = true
+        uiEventCallback("hotbarChanged", "0")
+        uiEventCallback("toast", "Started New ${m.name.lowercase().replaceFirstChar { it.uppercase() }} World!")
+        uiEventCallback("profileChanged", getProfileJson())
+        uiEventCallback("worldReset", "earth")
+    }
+
     fun useSpecialHeldItem() {
         val p = profile
         val slot = p.hotbarSlot(selectedHotbarIndex)
@@ -996,7 +1221,7 @@ class WebGameSession(
         next = next.copy(health = newHealth, maxHealth = maxHp, hunger = newHunger)
         profile = next
         simulation.health = newHealth.toInt()
-        simulation.maxHealth = maxHp.toInt().coerceIn(20, 40)
+        simulation.maxHealth = maxHp.toInt().coerceIn(20, 48)
         simulation.hunger = newHunger.toInt()
         syncHeldItemToSimulation()
         audioSink.playCraft()
@@ -1326,12 +1551,19 @@ class WebGameSession(
         } else {
             p.addItem(recipe.resultItemId, recipe.resultCount)
         }
-        p = awardXpAndCheckMissions(p, 20L)
+        val isAtom = p.activeCharacter().id == "dr_atom"
+        var refundLabel = ""
+        if (isAtom && !isCreative && recipe.ingredients.isNotEmpty() && (p.xp % 3L == 0L)) {
+            val refundEntry = recipe.ingredients.entries.first()
+            p = p.addItem(refundEntry.key, 1)
+            refundLabel = " (Atom Refund +1 ${GameCatalog.getItem(refundEntry.key)?.name ?: refundEntry.key})"
+        }
+        p = awardXpAndCheckMissions(p, if (isAtom) 30L else 20L)
         profile = p
         applyProfileToSimulation()
         audioSink.playCraft()
         profileDirty = true
-        uiEventCallback("toast", "Crafted ${resultItem?.name ?: recipe.resultItemId} x${recipe.resultCount}!")
+        uiEventCallback("toast", "Crafted ${resultItem?.name ?: recipe.resultItemId} x${recipe.resultCount}!$refundLabel")
         uiEventCallback("profileChanged", getProfileJson())
     }
 
@@ -1488,18 +1720,21 @@ class WebGameSession(
             uiEventCallback("toast", "Hunger & Health are already full!")
             return
         }
-        val newHunger = (p.hunger + item.foodRestore).coerceIn(0L, 20L)
-        val newHealth = (p.health + item.healRestore).coerceIn(1L, maxHp)
+        val isTerra = p.activeCharacter().id == "terra"
+        val foodGain = item.foodRestore + if (isTerra) 2 else 0
+        val healGain = item.healRestore + if (isTerra) 2 else 0
+        val newHunger = (p.hunger + foodGain).coerceIn(0L, 20L)
+        val newHealth = (p.health + healGain).coerceIn(1L, maxHp)
         var next = if (p.gameMode == GameMode.CREATIVE.name) p else p.consumeFromSlot(selectedHotbarIndex, 1)
         next = next.copy(hunger = newHunger, maxHealth = maxHp, health = newHealth)
         profile = next
         simulation.hunger = newHunger.toInt()
-        simulation.maxHealth = maxHp.toInt().coerceIn(20, 40)
+        simulation.maxHealth = maxHp.toInt().coerceIn(20, 48)
         simulation.health = newHealth.toInt()
         syncHeldItemToSimulation()
         audioSink.playCraft()
         profileDirty = true
-        uiEventCallback("toast", "Ate ${item.name} (+${item.foodRestore} Hunger)")
+        uiEventCallback("toast", "Ate ${item.name} (+$foodGain Hunger${if (isTerra) ", Terra Harvest" else ""})")
         uiEventCallback("profileChanged", getProfileJson())
     }
 
@@ -1666,6 +1901,13 @@ class WebGameSession(
         sb.append("\"armorUpgrade\":${p.armorUpgradeLevel},")
         sb.append("\"suitUpgrade\":${p.suitUpgradeLevel},")
         sb.append("\"furnaceUpgrade\":${p.furnaceUpgradeLevel},")
+        sb.append("\"selectedCharacterId\":\"${escapeJson(p.activeCharacter().id)}\",")
+        sb.append("\"unlockedCharactersCsv\":\"${escapeJson(com.example.data.ProfileCodec.encodeCsv(p.unlockedCharacters))}\",")
+        sb.append("\"graphicsQuality\":\"${escapeJson(p.graphicsQuality)}\",")
+        sb.append("\"musicVolume\":${p.musicVolume},")
+        sb.append("\"sfxVolume\":${p.sfxVolume},")
+        sb.append("\"lookSensitivity\":${p.lookSensitivity},")
+        sb.append("\"touchControlsEnabled\":${p.touchControlsEnabled},")
         sb.append("\"selectedHotbarIndex\":$selectedHotbarIndex")
         sb.append("}")
         return sb.toString()
@@ -1674,7 +1916,8 @@ class WebGameSession(
     private fun applyProfileToSimulation() {
         val p = profile
         val suit = GameCatalog.getItem(p.equippedSuitId)
-        val maxHp = p.effectiveMaxHealth().toInt().coerceIn(20, 40)
+        val maxHp = p.effectiveMaxHealth().toInt().coerceIn(20, 48)
+        simulation.profile = p
         simulation.gameMode = if (p.gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL
         simulation.maxHealth = maxHp
         simulation.health = p.health.toInt().coerceIn(1, maxHp)
@@ -1750,16 +1993,25 @@ class WebGameSession(
         if ("boss_end" in base.defeatedBosses) achievements.add("Free the End")
         if ("boss_sun" in base.defeatedBosses) achievements.add("Solar Sovereign")
 
-        return base.copy(
+        val beforeChars = base.unlockedCharacters.toSet()
+        val withRewards = base.copy(
             xp = finalXp,
             level = finalLevel,
             completedMissions = completed.toList(),
             unlockedAchievements = achievements.toList()
-        )
+        ).withEvaluatedCharacterUnlocks()
+
+        for (cid in withRewards.unlockedCharacters) {
+            if (cid !in beforeChars) {
+                val c = CharacterCatalog.getById(cid)
+                uiEventCallback("toast", "Character Unlocked: ${c.name} - ${c.title}!")
+            }
+        }
+        return withRewards
     }
 
     private fun buildHudAndAtmosJson(h: HudSnapshot, a: com.example.engine.AtmosphereState): String {
-        val sb = StringBuilder(768)
+        val sb = StringBuilder(1024)
         sb.append("{\"hud\":{")
         sb.append("\"health\":${h.health},\"maxHealth\":${h.maxHealth},\"hunger\":${h.hunger},")
         sb.append("\"oxygen\":${h.oxygen},\"maxOxygen\":${h.maxOxygen},\"armorPoints\":${h.armorPoints},")
@@ -1781,7 +2033,16 @@ class WebGameSession(
         sb.append("\"heldItemId\":\"${escapeJson(h.heldItemId)}\",\"heldItemName\":\"${escapeJson(h.heldItemName)}\",")
         sb.append("\"isHeldBlaster\":${h.isHeldBlaster},\"isHeldThrowable\":${h.isHeldThrowable},\"isHeldSpecialUsable\":${h.isHeldSpecialUsable},")
         sb.append("\"heldClipAmmo\":${h.heldClipAmmo},\"heldClipMax\":${h.heldClipMax},\"reserveAmmoCount\":${h.reserveAmmoCount},")
-        sb.append("\"isReloading\":${h.isReloading},\"reloadProgress\":${h.reloadProgress}")
+        sb.append("\"isReloading\":${h.isReloading},\"reloadProgress\":${h.reloadProgress},")
+        sb.append("\"selectedCharacterId\":\"${escapeJson(h.selectedCharacterId)}\",")
+        sb.append("\"characterName\":\"${escapeJson(h.characterName)}\",")
+        sb.append("\"abilityName\":\"${escapeJson(h.abilityName)}\",")
+        sb.append("\"hasActiveAbility\":${h.hasActiveAbility},")
+        sb.append("\"abilityCooldownRemaining\":${h.abilityCooldownRemaining},")
+        sb.append("\"cloakActive\":${h.cloakActive},")
+        sb.append("\"scannedTargetInfo\":${h.scannedTargetInfo?.let { "\"${escapeJson(it)}\"" } ?: "null"},")
+        sb.append("\"ambientVisionBoost\":${h.ambientVisionBoost},")
+        sb.append("\"graphicsQuality\":\"${escapeJson(profile.graphicsQuality)}\"")
         sb.append("},\"atmos\":{")
         sb.append("\"skyTop\":[${a.skyTopR},${a.skyTopG},${a.skyTopB}],")
         sb.append("\"skyHorizon\":[${a.skyHorizonR},${a.skyHorizonG},${a.skyHorizonB}],")

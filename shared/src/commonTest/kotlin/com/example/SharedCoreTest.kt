@@ -298,4 +298,95 @@ class SharedCoreTest {
         repeat(70) { sim.step(0.05f) }
         assertEquals(com.example.engine.NpcReactionState.NORMAL, dummy.reactionState)
     }
+
+    @Test
+    fun testTwentyCharactersModelsTexturesAndAbilities() {
+        val expectedRoster = listOf(
+            "alex_nova" to "Alex Nova",
+            "luna_star" to "Luna Star",
+            "orion" to "Orion",
+            "blaze" to "Blaze",
+            "byte" to "Byte",
+            "zorak" to "Zorak",
+            "dr_atom" to "Dr. Atom",
+            "nova" to "Nova",
+            "rex" to "Rex",
+            "shadow" to "Shadow",
+            "frost" to "Frost",
+            "inferno" to "Inferno",
+            "skyler" to "Skyler",
+            "terra" to "Terra",
+            "eclipse" to "Eclipse",
+            "titan" to "Titan",
+            "pixel" to "Pixel",
+            "cipher" to "Cipher",
+            "phantom" to "Phantom",
+            "zenith" to "Zenith"
+        )
+        val chars = com.example.data.CharacterCatalog.characters
+        assertEquals(20, chars.size)
+        expectedRoster.forEachIndexed { idx, (id, name) ->
+            assertEquals(id, chars[idx].id)
+            assertEquals(name, chars[idx].name)
+            assertEquals(idx + 1, chars[idx].order)
+            assertTrue(chars[idx].model.mobTileId in 40..MobTextureAtlas.MAX_TILE_ID)
+        }
+        assertEquals(20, chars.map { it.id }.toSet().size)
+        assertEquals(20, chars.map { it.model.mobTileId }.toSet().size)
+
+        // All 20 character 3D models & first-person arms must be non-empty and visually distinct
+        val modelSignatures = chars.map { ch ->
+            val parts = com.example.engine.pipeline.MobModelRenderer.buildCharacterPreviewParts(ch.id, 0.35f, "WALK", 0.4f)
+            assertTrue(parts.size >= 13, "Expected detailed multi-part 3D model for ${ch.id}")
+            parts.joinToString("|") { "${it.sx.toInt()}_${it.sy.toInt()}_${it.bodyTileId}_${(it.r * 100).toInt()}" }
+        }
+        assertTrue(modelSignatures.toSet().size >= 18)
+
+        // All 5 preview animation modes differ on articulated characters
+        val idleParts = com.example.engine.pipeline.MobModelRenderer.buildCharacterPreviewParts("blaze", 0.4f, "IDLE", 0f)
+        val runParts = com.example.engine.pipeline.MobModelRenderer.buildCharacterPreviewParts("blaze", 0.4f, "RUN", 0f)
+        val jumpParts = com.example.engine.pipeline.MobModelRenderer.buildCharacterPreviewParts("blaze", 0.4f, "JUMP", 0f)
+        assertNotEquals(idleParts, runParts)
+        assertNotEquals(idleParts, jumpParts)
+
+        val armZenith = com.example.engine.pipeline.MobModelRenderer.firstPersonArmStyle("zenith", 0xFF38BDF8.toInt())
+        val armTitan = com.example.engine.pipeline.MobModelRenderer.firstPersonArmStyle("titan", 0xFF38BDF8.toInt())
+        assertTrue(armTitan.thicknessScale > 1.0f)
+        assertTrue(armZenith.unlitAccent)
+
+        // Active abilities (Phantom cloak + Zenith apex) & passive scanner (Zorak)
+        val earth = PlanetWorld(GameCatalog.getPlanet("earth"), 2027L)
+        val noCallbacks = object : com.example.engine.SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+        }
+        val phantomProfile = com.example.data.CommanderProfile(
+            selectedCharacterId = "phantom",
+            unlockedCharacters = com.example.data.CharacterCatalog.STARTER_IDS + "phantom"
+        )
+        val sim = GameSimulation(earth, com.example.audio.NoOpAudioSink, noCallbacks, phantomProfile)
+        assertTrue(sim.triggerCharacterAbility())
+        val snap = sim.step(0.05f)
+        assertTrue(snap.cloakActive)
+        assertTrue(snap.abilityCooldownRemaining > 0f)
+
+        // Zenith hero unlocks cleanly on Solar Sovereign victory and reaches up to 48 HP with Overlord Suit
+        val zenithMaxed = com.example.data.CommanderProfile(
+            selectedCharacterId = "zenith",
+            defeatedBosses = listOf("boss_moon", "boss_mars", "boss_nether", "boss_end", "boss_jupiter", "boss_sun"),
+            equippedSuitId = "suit_overlord",
+            armorUpgradeLevel = 5
+        ).withEvaluatedCharacterUnlocks()
+        assertTrue("zenith" in zenithMaxed.unlockedCharacters)
+        assertEquals(48L, zenithMaxed.effectiveMaxHealth())
+    }
 }

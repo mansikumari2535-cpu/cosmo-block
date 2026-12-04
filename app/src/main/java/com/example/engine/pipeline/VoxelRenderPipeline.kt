@@ -4,6 +4,8 @@ import android.graphics.Color
 import android.opengl.GLES20
 import android.opengl.Matrix
 import com.example.data.BlockType
+import com.example.data.CharacterAbilityType
+import com.example.data.CharacterCatalog
 import com.example.data.ItemCategory
 import com.example.data.ToolType
 import com.example.engine.AtmosphereState
@@ -111,20 +113,33 @@ class VoxelRenderPipeline {
         GLES20.glClearColor(fogR, fogG, fogB, 1.0f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
+        val qualityFactor = when (simulation.profile.graphicsQuality) {
+            "LOW" -> 1.45f
+            "HIGH" -> 0.72f
+            else -> 1.0f
+        }
+        val effectiveFogDensity = planet.fogDensity * qualityFactor
+
+        val visionBoost = when (CharacterCatalog.getById(simulation.selectedCharacterId).abilityType) {
+            CharacterAbilityType.ENERGY_VISION -> 0.42f
+            CharacterAbilityType.ZENITH_SUPREME -> 0.20f
+            else -> 0f
+        }
+
         // Pass 1: Gradient Skybox Dome, Rotating Stars & Celestial Bodies
         renderSkyPass(simulation, camera, atmosphere)
 
         // Pass 2: Opaque Streaming Voxel Chunks
-        renderTerrainPass(camera, pcx, pcz, atmosphere, planet.fogDensity, translucent = false)
+        renderTerrainPass(camera, pcx, pcz, atmosphere, effectiveFogDensity, visionBoost, translucent = false)
 
-        // Pass 3: Articulated Minecraft Mobs, Bosses, TNT, Explorer
+        // Pass 3: Articulated Minecraft Mobs, Bosses, TNT, Playable Characters
         renderEntitiesPass(simulation, camera, atmosphere)
 
         // Pass 4: Translucent Water, Ice & Glass
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
-        renderTerrainPass(camera, pcx, pcz, atmosphere, planet.fogDensity, translucent = true)
+        renderTerrainPass(camera, pcx, pcz, atmosphere, effectiveFogDensity, visionBoost, translucent = true)
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
 
@@ -381,6 +396,7 @@ class VoxelRenderPipeline {
         pcz: Int,
         atmosphere: AtmosphereState,
         fogDensity: Float,
+        visionBoost: Float,
         translucent: Boolean
     ) {
         worldShader.use()
@@ -388,7 +404,12 @@ class VoxelRenderPipeline {
         worldShader.setVec3("uViewPos", camera.eyeX, camera.eyeY, camera.eyeZ)
         worldShader.setVec3("uFogColor", atmosphere.fogR, atmosphere.fogG, atmosphere.fogB)
         worldShader.setFloat("uFogDensity", fogDensity)
-        worldShader.setVec3("uAmbientLight", atmosphere.ambientR, atmosphere.ambientG, atmosphere.ambientB)
+        worldShader.setVec3(
+            "uAmbientLight",
+            (atmosphere.ambientR + visionBoost).coerceAtMost(1.22f),
+            (atmosphere.ambientG + visionBoost).coerceAtMost(1.22f),
+            (atmosphere.ambientB + visionBoost).coerceAtMost(1.24f)
+        )
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, atlasTextureId)
@@ -457,9 +478,9 @@ class VoxelRenderPipeline {
             }
         }
 
-        // 1. Third-Person Steve / Explorer
+        // 1. Third-Person Active Playable Character
         if (simulation.thirdPersonCamera) {
-            MobModelRenderer.drawPlayerSteve(simulation, mobDrawer)
+            MobModelRenderer.drawPlayerCharacter(simulation, mobDrawer)
         }
 
         // 2. Primed Flashing TNT blocks
@@ -600,13 +621,21 @@ class VoxelRenderPipeline {
         val bobY = sin(simulation.walkAnim) * 0.024f
         val itemId = simulation.heldItemId
 
-        val sc = simulation.suitColor
-        val sr = (Color.red(sc) / 255f).coerceIn(0.18f, 0.92f)
-        val sg = (Color.green(sc) / 255f).coerceIn(0.18f, 0.92f)
-        val sb = (Color.blue(sc) / 255f).coerceIn(0.24f, 0.98f)
-        val skinR = 0.87f
-        val skinG = 0.69f
-        val skinB = 0.54f
+        val armStyle = MobModelRenderer.firstPersonArmStyle(simulation.selectedCharacterId, simulation.suitColor)
+        val charSkin = CharacterCatalog.getById(simulation.selectedCharacterId).model.skinArgb
+        val cloakMix = if (simulation.phantomCloakTimer > 0f) 0.45f else 0f
+        fun tintCloak(base: Float, glow: Float): Float = base * (1f - cloakMix) + glow * cloakMix
+
+        val sr = tintCloak(armStyle.sleeveR, 0.35f).coerceIn(0.14f, 1.0f)
+        val sg = tintCloak(armStyle.sleeveG, 0.88f).coerceIn(0.14f, 1.0f)
+        val sb = tintCloak(armStyle.sleeveB, 0.98f).coerceIn(0.18f, 1.0f)
+        val skinR = tintCloak(Color.red(charSkin) / 255f, 0.40f)
+        val skinG = tintCloak(Color.green(charSkin) / 255f, 0.90f)
+        val skinB = tintCloak(Color.blue(charSkin) / 255f, 0.98f)
+        val glR = tintCloak(armStyle.handR, 0.45f)
+        val glG = tintCloak(armStyle.handG, 0.94f)
+        val glB = tintCloak(armStyle.handB, 1.0f)
+        val armScale = armStyle.thicknessScale
 
         if (itemId.isBlank()) {
             val ax = 0.44f + bobX - swing * 0.16f
@@ -614,8 +643,9 @@ class VoxelRenderPipeline {
             val az = -0.60f - swing * 0.14f
             val rx = -58f - swing * 38f
             val ry = 22f + swing * 16f
-            drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.06f, 0f, 0.14f, 0.30f, 0.14f, skinR, skinG, skinB)
-            drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.14f, 0f, 0.16f, 0.18f, 0.16f, sr, sg, sb)
+            drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.13f, 0f, 0.135f * armScale, 0.13f, 0.135f * armScale, glR, glG, glB)
+            drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, 0.01f, 0f, 0.135f * armScale, 0.16f, 0.135f * armScale, skinR, skinG, skinB)
+            drawFpPart(camera.projMatrix, ax, ay, az, rx, ry, 0f, -0.14f, 0f, 0.155f * armScale, 0.18f, 0.155f * armScale, sr, sg, sb)
         } else {
             val heldBlock = simulation.selectedBlock
             val isFlatFixture = heldBlock == BlockType.TORCH ||

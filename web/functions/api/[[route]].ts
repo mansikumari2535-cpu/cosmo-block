@@ -5,8 +5,9 @@ import type {
   Response as CfResponse,
 } from '@cloudflare/workers-types';
 
-interface Env {
+export interface Env {
   DB: D1Database;
+  ALLOWED_ORIGINS?: string;
 }
 
 interface AccountRow {
@@ -56,6 +57,13 @@ interface ProfileRow {
   armor_upgrade: number;
   suit_upgrade: number;
   furnace_upgrade: number;
+  selected_character_id?: string;
+  unlocked_characters_csv?: string;
+  graphics_quality?: string;
+  music_volume?: number;
+  sfx_volume?: number;
+  look_sensitivity?: number;
+  touch_controls_enabled?: number;
   updated_at_ms: number;
 }
 
@@ -66,6 +74,17 @@ interface DeltaRow {
   seed: number;
   deltas_encoded: string;
   updated_at_ms: number;
+}
+
+interface SavedWorldRow {
+  id: string;
+  account_id: number;
+  name: string;
+  seed: number;
+  game_mode: string;
+  active_planet_id: string;
+  created_at_ms: number;
+  last_played_at_ms: number;
 }
 
 const USERNAME_REGEX = /^[A-Za-z0-9_-]{3,24}$/;
@@ -83,15 +102,85 @@ const PLANET_IDS = new Set([
   'end',
   'sun',
 ]);
+const CHARACTER_IDS = new Set([
+  'alex_nova',
+  'luna_star',
+  'orion',
+  'blaze',
+  'byte',
+  'zorak',
+  'dr_atom',
+  'nova',
+  'rex',
+  'shadow',
+  'frost',
+  'inferno',
+  'skyler',
+  'terra',
+  'eclipse',
+  'titan',
+  'pixel',
+  'cipher',
+  'phantom',
+  'zenith',
+]);
 const SESSION_COOKIE_NAME = 'cosmo_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const DEFAULT_SLOTS = 'tool_wood_pick:1;weapon_wood_sword:1;OAK_PLANKS:16;TORCH:8;CRAFTING_TABLE:1;APPLE:4;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;';
+const DEFAULT_SLOTS =
+  'tool_wood_pick:1;weapon_wood_sword:1;OAK_PLANKS:16;TORCH:8;CRAFTING_TABLE:1;APPLE:4;weapon_plasma_pistol:1;ammo_energy_cell:32;throw_fizz_bottle:6;throw_smooth_stone:8;;;;;;;;;;;;;;;;;;;;;;;;;;';
+const DEFAULT_UNLOCKED_CHARACTERS = 'alex_nova,luna_star,orion,blaze';
 
-function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string, string>): CfResponse {
+function resolveAllowedCorsOrigin(request: CfRequest, env: Env): string | null {
+  const origin = request.headers.get('Origin');
+  if (!origin) return null;
+  try {
+    const reqOrigin = new URL(request.url).origin;
+    if (origin === reqOrigin) return origin;
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    const proto = parsed.protocol;
+
+    if (env.ALLOWED_ORIGINS) {
+      const configured = env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
+      if (configured.includes(origin)) return origin;
+    }
+
+    if ((proto === 'http:' || proto === 'https:') && (host === 'localhost' || host === '127.0.0.1')) {
+      return origin;
+    }
+    if (proto === 'https:' && (host.endsWith('.vercel.app') || host.endsWith('.pages.dev'))) {
+      return origin;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function corsHeadersFor(origin: string | null): Record<string, string> {
+  if (!origin) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+    Vary: 'Origin',
+  };
+}
+
+function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>,
+  corsOrigin: string | null = null
+): CfResponse {
   const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
+  for (const [k, v] of Object.entries(corsHeadersFor(corsOrigin))) {
+    headers.set(k, v);
+  }
   if (extraHeaders) {
     for (const [k, v] of Object.entries(extraHeaders)) {
       headers.append(k, v);
@@ -204,29 +293,33 @@ function extractTokenFromRequest(request: CfRequest): { token: string | null; vi
   return { token: null, viaCookie: false };
 }
 
-function checkSameOriginForMutation(request: CfRequest): boolean {
+function checkAllowedOriginForMutation(request: CfRequest, env: Env): boolean {
   const origin = request.headers.get('Origin');
   if (!origin) return true;
   const reqOrigin = new URL(request.url).origin;
-  return origin === reqOrigin;
+  if (origin === reqOrigin) return true;
+  return resolveAllowedCorsOrigin(request, env) !== null;
 }
 
-async function authenticate(request: CfRequest, db: D1Database): Promise<{ accountId: number; username: string; tokenHash: string } | null> {
+async function authenticate(
+  request: CfRequest,
+  env: Env
+): Promise<{ accountId: number; username: string; tokenHash: string } | null> {
   const { token, viaCookie } = extractTokenFromRequest(request);
   if (!token) return null;
   if (viaCookie && request.method !== 'GET' && request.method !== 'HEAD') {
-    if (!checkSameOriginForMutation(request)) return null;
+    if (!checkAllowedOriginForMutation(request, env)) return null;
   }
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
-  const session = await db.prepare(
+  const session = await env.DB.prepare(
     'SELECT token_hash, account_id, expires_at_ms FROM sessions WHERE token_hash = ? AND expires_at_ms > ?'
   )
     .bind(tokenHash, now)
     .first<SessionRow>();
   if (!session) return null;
 
-  const account = await db.prepare('SELECT id, username FROM accounts WHERE id = ?')
+  const account = await env.DB.prepare('SELECT id, username FROM accounts WHERE id = ?')
     .bind(session.account_id)
     .first<{ id: number; username: string }>();
   if (!account) return null;
@@ -268,6 +361,14 @@ function profileRowToApi(row: ProfileRow) {
     armorUpgrade: row.armor_upgrade,
     suitUpgrade: row.suit_upgrade,
     furnaceUpgrade: row.furnace_upgrade,
+    selectedCharacterId: row.selected_character_id || 'alex_nova',
+    unlockedCharactersCsv: row.unlocked_characters_csv || DEFAULT_UNLOCKED_CHARACTERS,
+    graphicsQuality:
+      row.graphics_quality === 'LOW' || row.graphics_quality === 'HIGH' ? row.graphics_quality : 'MEDIUM',
+    musicVolume: typeof row.music_volume === 'number' ? row.music_volume : 0.7,
+    sfxVolume: typeof row.sfx_volume === 'number' ? row.sfx_volume : 0.85,
+    lookSensitivity: typeof row.look_sensitivity === 'number' ? row.look_sensitivity : 1.0,
+    touchControlsEnabled: row.touch_controls_enabled === undefined ? true : row.touch_controls_enabled !== 0,
   };
 }
 
@@ -285,10 +386,12 @@ async function ensureDefaultProfile(db: D1Database, accountId: number, username:
       unlocked_planets_csv, defeated_bosses_csv, completed_missions_csv, unlocked_achievements_csv,
       slots_encoded, chest_encoded, furnace_in_encoded, furnace_fuel_encoded, furnace_out_encoded,
       music_enabled, sfx_enabled, third_person_camera,
-      pickaxe_upgrade, weapon_upgrade, armor_upgrade, suit_upgrade, furnace_upgrade, updated_at_ms
-    ) VALUES (?, ?, 'SURVIVAL', 'earth', 'suit_basic', 'tool_wood_pick', 0, 1, 20, 20, 20, '', '', '', '', 'earth', '', '', '', ?, '', '', '', '', 1, 1, 0, 0, 0, 0, 0, 0, ?)`
+      pickaxe_upgrade, weapon_upgrade, armor_upgrade, suit_upgrade, furnace_upgrade,
+      selected_character_id, unlocked_characters_csv, graphics_quality, music_volume, sfx_volume, look_sensitivity, touch_controls_enabled,
+      updated_at_ms
+    ) VALUES (?, ?, 'SURVIVAL', 'earth', 'suit_basic', 'tool_wood_pick', 0, 1, 20, 20, 20, '', '', '', '', 'earth', '', '', '', ?, '', '', '', '', 1, 1, 0, 0, 0, 0, 0, 0, 'alex_nova', ?, 'MEDIUM', 0.70, 0.85, 1.0, 1, ?)`
   )
-    .bind(accountId, username, DEFAULT_SLOTS, now)
+    .bind(accountId, username, DEFAULT_SLOTS, DEFAULT_UNLOCKED_CHARACTERS, now)
     .run();
 
   const created = await db.prepare('SELECT * FROM commander_profiles WHERE account_id = ?')
@@ -317,21 +420,138 @@ function decodeDeltas(raw: string): Record<string, number> {
   return map;
 }
 
-export const onRequest: PagesFunction<Env> = async (context) => {
-  const { request, env } = context;
+function resolveOptionalWorldSeed(rawSeed: unknown, salt: number): number {
+  if (typeof rawSeed === 'number' && Number.isFinite(rawSeed) && rawSeed > 0) {
+    return Math.abs(Math.trunc(rawSeed)) || 133742;
+  }
+  if (typeof rawSeed === 'string') {
+    const trimmed = rawSeed.trim();
+    if (trimmed.length > 0) {
+      const num = Number(trimmed);
+      if (Number.isFinite(num) && /^-?\d+$/.test(trimmed)) {
+        return Math.max(1, Math.abs(Math.trunc(num)));
+      }
+      let h = 2166136261;
+      for (let i = 0; i < trimmed.length; i++) {
+        h ^= trimmed.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      return Math.max(1, h % 99999999);
+    }
+  }
+  return (Math.abs(salt) % 8999999) + 100000;
+}
+
+function planetSeedForWorld(baseSeed: number, planetId: string): number {
+  if (planetId === 'earth') return Math.max(1, Math.trunc(baseSeed));
+  let h = (Math.trunc(baseSeed) ^ 0x9e3779b9) >>> 0;
+  for (let i = 0; i < planetId.length; i++) {
+    h = (Math.imul(h, 31) + planetId.charCodeAt(i)) & 0x7fffffff;
+  }
+  return ((h + 1337) & 0x7fffffff) || 133742;
+}
+
+function sanitizeWorldId(raw: string | null | undefined): string {
+  const cleaned = (raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '');
+  return cleaned || 'default';
+}
+
+function worldCompositePrefix(accountId: number, worldId: string): string {
+  return worldId === 'default' ? `${accountId}_` : `${accountId}_${worldId}_`;
+}
+
+function worldRowToApi(row: SavedWorldRow) {
+  return {
+    worldId: row.id.includes('_') && row.id.startsWith(`${row.account_id}_`)
+      ? row.id.slice(`${row.account_id}_`.length)
+      : row.id,
+    name: row.name,
+    seed: row.seed,
+    gameMode: row.game_mode === 'CREATIVE' ? 'CREATIVE' : 'SURVIVAL',
+    activePlanetId: row.active_planet_id || 'earth',
+    createdAtMs: row.created_at_ms,
+    lastPlayedAtMs: row.last_played_at_ms,
+  };
+}
+
+async function ensureSavedWorldsTable(db: D1Database): Promise<void> {
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS saved_worlds (
+      id TEXT PRIMARY KEY NOT NULL,
+      account_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      seed INTEGER NOT NULL,
+      game_mode TEXT NOT NULL DEFAULT 'SURVIVAL',
+      active_planet_id TEXT NOT NULL DEFAULT 'earth',
+      created_at_ms INTEGER NOT NULL,
+      last_played_at_ms INTEGER NOT NULL,
+      FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+    )`
+  ).run();
+}
+
+async function ensureDefaultSavedWorld(db: D1Database, accountId: number): Promise<SavedWorldRow[]> {
+  await ensureSavedWorldsTable(db);
+  const existing = await db.prepare('SELECT * FROM saved_worlds WHERE account_id = ? ORDER BY last_played_at_ms DESC')
+    .bind(accountId)
+    .all<SavedWorldRow>();
+  if (existing.results && existing.results.length > 0) {
+    return existing.results;
+  }
+  const now = Date.now();
+  const profile = await db.prepare('SELECT game_mode, active_planet_id FROM commander_profiles WHERE account_id = ?')
+    .bind(accountId)
+    .first<{ game_mode: string; active_planet_id: string }>();
+  const earthDelta = await db.prepare('SELECT seed FROM planet_deltas WHERE composite_key = ? AND account_id = ?')
+    .bind(`${accountId}_earth`, accountId)
+    .first<{ seed: number }>();
+  const seed = earthDelta?.seed || ((accountId * 7919 + 133742) & 0x7fffffff);
+  const rowId = `${accountId}_default`;
+  await db.prepare(
+    `INSERT OR IGNORE INTO saved_worlds (id, account_id, name, seed, game_mode, active_planet_id, created_at_ms, last_played_at_ms)
+     VALUES (?, ?, 'Cosmo Earth', ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      rowId,
+      accountId,
+      seed,
+      profile?.game_mode === 'CREATIVE' ? 'CREATIVE' : 'SURVIVAL',
+      profile?.active_planet_id || 'earth',
+      now,
+      now
+    )
+    .run();
+  const reloaded = await db.prepare('SELECT * FROM saved_worlds WHERE account_id = ? ORDER BY last_played_at_ms DESC')
+    .bind(accountId)
+    .all<SavedWorldRow>();
+  return reloaded.results || [];
+}
+
+export async function handleApiRequest(request: CfRequest, env: Env): Promise<CfResponse> {
+  const corsOrigin = resolveAllowedCorsOrigin(request, env);
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api\/?/, '');
   const method = request.method.toUpperCase();
 
+  if (method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...corsHeadersFor(corsOrigin),
+        'Access-Control-Max-Age': '86400',
+      } as unknown as globalThis.HeadersInit,
+    }) as unknown as CfResponse;
+  }
+
   try {
     if (path === 'health' && method === 'GET') {
       await env.DB.prepare('SELECT 1').first();
-      return jsonResponse({ ok: true, service: 'cosmo-block-api' });
+      return jsonResponse({ ok: true, service: 'cosmo-block-api' }, 200, undefined, corsOrigin);
     }
 
     if (path === 'auth/register' && method === 'POST') {
-      if (!checkSameOriginForMutation(request)) {
-        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      if (!checkAllowedOriginForMutation(request, env)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403, undefined, corsOrigin);
       }
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       const rawUser = typeof body?.username === 'string' ? body.username.trim() : '';
@@ -339,13 +559,23 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       const confirmPassword = typeof body?.confirmPassword === 'string' ? body.confirmPassword : '';
 
       if (rawUser.length < 3 || rawUser.length > 24 || !USERNAME_REGEX.test(rawUser)) {
-        return jsonResponse({ error: 'Username must be 3-24 characters (letters, numbers, _ or -).' }, 400);
+        return jsonResponse(
+          { error: 'Username must be 3-24 characters (letters, numbers, _ or -).' },
+          400,
+          undefined,
+          corsOrigin
+        );
       }
       if (password.length < 6 || password.length > 128) {
-        return jsonResponse({ error: 'Password must be between 6 and 128 characters.' }, 400);
+        return jsonResponse(
+          { error: 'Password must be between 6 and 128 characters.' },
+          400,
+          undefined,
+          corsOrigin
+        );
       }
       if (password !== confirmPassword) {
-        return jsonResponse({ error: 'Passwords do not match.' }, 400);
+        return jsonResponse({ error: 'Passwords do not match.' }, 400, undefined, corsOrigin);
       }
 
       const lower = rawUser.toLowerCase();
@@ -353,7 +583,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         .bind(lower)
         .first<{ id: number }>();
       if (existing) {
-        return jsonResponse({ error: `Username '${rawUser}' is already taken.` }, 409);
+        return jsonResponse({ error: `Username '${rawUser}' is already taken.` }, 409, undefined, corsOrigin);
       }
 
       const now = Date.now();
@@ -378,26 +608,27 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       return jsonResponse(
         { account: { accountId, username: rawUser }, token: rawToken, profile: profileRowToApi(profile) },
         201,
-        { 'Set-Cookie': buildSessionCookie(request, rawToken) }
+        { 'Set-Cookie': buildSessionCookie(request, rawToken) },
+        corsOrigin
       );
     }
 
     if (path === 'auth/login' && method === 'POST') {
-      if (!checkSameOriginForMutation(request)) {
-        return jsonResponse({ error: 'Invalid request origin.' }, 403);
+      if (!checkAllowedOriginForMutation(request, env)) {
+        return jsonResponse({ error: 'Invalid request origin.' }, 403, undefined, corsOrigin);
       }
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       const rawUser = typeof body?.username === 'string' ? body.username.trim() : '';
       const password = typeof body?.password === 'string' ? body.password : '';
       if (!rawUser || !password) {
-        return jsonResponse({ error: 'Username and password are required.' }, 400);
+        return jsonResponse({ error: 'Username and password are required.' }, 400, undefined, corsOrigin);
       }
 
       const account = await env.DB.prepare('SELECT * FROM accounts WHERE username_lower = ?')
         .bind(rawUser.toLowerCase())
         .first<AccountRow>();
       if (!account || !(await verifyPassword(password, account.password_hash))) {
-        return jsonResponse({ error: 'Invalid username or password.' }, 401);
+        return jsonResponse({ error: 'Invalid username or password.' }, 401, undefined, corsOrigin);
       }
 
       const now = Date.now();
@@ -415,46 +646,61 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       return jsonResponse(
         { account: { accountId: account.id, username: account.username }, token: rawToken, profile: profileRowToApi(profile) },
         200,
-        { 'Set-Cookie': buildSessionCookie(request, rawToken) }
+        { 'Set-Cookie': buildSessionCookie(request, rawToken) },
+        corsOrigin
       );
     }
 
     if (path === 'auth/logout' && method === 'POST') {
-      const auth = await authenticate(request, env.DB);
+      const auth = await authenticate(request, env);
       if (auth) {
         await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(auth.tokenHash).run();
       }
-      return jsonResponse({ ok: true }, 200, { 'Set-Cookie': buildSessionCookie(request, '', true) });
+      return jsonResponse(
+        { ok: true },
+        200,
+        { 'Set-Cookie': buildSessionCookie(request, '', true) },
+        corsOrigin
+      );
     }
 
     if (path === 'auth/me' && method === 'GET') {
-      const auth = await authenticate(request, env.DB);
-      if (!auth) return jsonResponse({ error: 'Not authenticated' }, 401);
+      const auth = await authenticate(request, env);
+      if (!auth) return jsonResponse({ error: 'Not authenticated' }, 401, undefined, corsOrigin);
       const profile = await ensureDefaultProfile(env.DB, auth.accountId, auth.username);
-      return jsonResponse({
-        account: { accountId: auth.accountId, username: auth.username },
-        profile: profileRowToApi(profile),
-      });
+      return jsonResponse(
+        {
+          account: { accountId: auth.accountId, username: auth.username },
+          profile: profileRowToApi(profile),
+        },
+        200,
+        undefined,
+        corsOrigin
+      );
     }
 
     if (path === 'profile') {
-      const auth = await authenticate(request, env.DB);
-      if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const auth = await authenticate(request, env);
+      if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, undefined, corsOrigin);
 
       if (method === 'GET') {
         const profile = await ensureDefaultProfile(env.DB, auth.accountId, auth.username);
-        return jsonResponse({ profile: profileRowToApi(profile) });
+        return jsonResponse({ profile: profileRowToApi(profile) }, 200, undefined, corsOrigin);
       }
 
       if (method === 'PUT') {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-        if (!body) return jsonResponse({ error: 'Invalid JSON payload' }, 400);
+        if (!body) return jsonResponse({ error: 'Invalid JSON payload' }, 400, undefined, corsOrigin);
 
         const str = (key: string, fallback: string, maxLen = 4096): string =>
           typeof body[key] === 'string' ? (body[key] as string).slice(0, maxLen) : fallback;
         const intVal = (key: string, fallback: number, min: number, max: number): number => {
           const v = Number(body[key]);
           return Number.isFinite(v) ? Math.max(min, Math.min(max, Math.trunc(v))) : fallback;
+        };
+        const floatVal = (key: string, fallback: number, min: number, max: number): number => {
+          const v = Number(body[key]);
+          return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
         };
         const boolInt = (key: string, fallback: number): number =>
           typeof body[key] === 'boolean' ? (body[key] ? 1 : 0) : fallback;
@@ -463,7 +709,13 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         await ensureDefaultProfile(env.DB, auth.accountId, auth.username);
 
         const gameMode = str('gameMode', 'SURVIVAL', 16) === 'CREATIVE' ? 'CREATIVE' : 'SURVIVAL';
-        const activePlanet = PLANET_IDS.has(str('activePlanetId', 'earth', 16)) ? str('activePlanetId', 'earth', 16) : 'earth';
+        const activePlanet = PLANET_IDS.has(str('activePlanetId', 'earth', 16))
+          ? str('activePlanetId', 'earth', 16)
+          : 'earth';
+        const rawCharId = str('selectedCharacterId', 'alex_nova', 32);
+        const selectedCharId = CHARACTER_IDS.has(rawCharId) ? rawCharId : 'alex_nova';
+        const rawQuality = str('graphicsQuality', 'MEDIUM', 16).toUpperCase();
+        const graphicsQuality = rawQuality === 'LOW' || rawQuality === 'HIGH' ? rawQuality : 'MEDIUM';
 
         await env.DB.prepare(
           `UPDATE commander_profiles SET
@@ -474,6 +726,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
             slots_encoded = ?, chest_encoded = ?, furnace_in_encoded = ?, furnace_fuel_encoded = ?, furnace_out_encoded = ?,
             music_enabled = ?, sfx_enabled = ?, third_person_camera = ?,
             pickaxe_upgrade = ?, weapon_upgrade = ?, armor_upgrade = ?, suit_upgrade = ?, furnace_upgrade = ?,
+            selected_character_id = ?, unlocked_characters_csv = ?, graphics_quality = ?,
+            music_volume = ?, sfx_volume = ?, look_sensitivity = ?, touch_controls_enabled = ?,
             updated_at_ms = ?
           WHERE account_id = ?`
         )
@@ -485,8 +739,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
             str('equippedToolId', 'tool_wood_pick', 64),
             intVal('xp', 0, 0, 999999999),
             intVal('level', 1, 1, 999),
-            intVal('health', 20, 1, 40),
-            intVal('maxHealth', 20, 20, 40),
+            intVal('health', 20, 1, 48),
+            intVal('maxHealth', 20, 20, 48),
             intVal('hunger', 20, 0, 20),
             str('helmetId', '', 64),
             str('chestplateId', '', 64),
@@ -509,6 +763,13 @@ export const onRequest: PagesFunction<Env> = async (context) => {
             intVal('armorUpgrade', 0, 0, 5),
             intVal('suitUpgrade', 0, 0, 5),
             intVal('furnaceUpgrade', 0, 0, 5),
+            selectedCharId,
+            str('unlockedCharactersCsv', DEFAULT_UNLOCKED_CHARACTERS, 1024),
+            graphicsQuality,
+            floatVal('musicVolume', 0.7, 0, 1),
+            floatVal('sfxVolume', 0.85, 0, 1),
+            floatVal('lookSensitivity', 1.0, 0.25, 3.0),
+            boolInt('touchControlsEnabled', 1),
             now,
             auth.accountId
           )
@@ -517,38 +778,165 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         const updated = await env.DB.prepare('SELECT * FROM commander_profiles WHERE account_id = ?')
           .bind(auth.accountId)
           .first<ProfileRow>();
-        return jsonResponse({ ok: true, profile: updated ? profileRowToApi(updated) : null });
+        return jsonResponse(
+          { ok: true, profile: updated ? profileRowToApi(updated) : null },
+          200,
+          undefined,
+          corsOrigin
+        );
+      }
+    }
+
+    if (path === 'worlds') {
+      const auth = await authenticate(request, env);
+      if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, undefined, corsOrigin);
+
+      if (method === 'GET') {
+        const rows = await ensureDefaultSavedWorld(env.DB, auth.accountId);
+        return jsonResponse({ worlds: rows.map(worldRowToApi) }, 200, undefined, corsOrigin);
+      }
+
+      if (method === 'POST') {
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        if (!body) return jsonResponse({ error: 'Invalid JSON payload' }, 400, undefined, corsOrigin);
+
+        await ensureDefaultSavedWorld(env.DB, auth.accountId);
+        const now = Date.now();
+        const rawName = typeof body.name === 'string' ? body.name.trim().slice(0, 40) : '';
+        const existingRows = await env.DB.prepare('SELECT COUNT(*) as cnt FROM saved_worlds WHERE account_id = ?')
+          .bind(auth.accountId)
+          .first<{ cnt: number }>();
+        const worldName = rawName || `Cosmo World ${Number(existingRows?.cnt || 0) + 1}`;
+        const worldId = `w_${now.toString(36)}_${Math.floor(Math.random() * 9999).toString(36)}`;
+        const rowId = `${auth.accountId}_${worldId}`;
+        const seed = resolveOptionalWorldSeed(body.seed, now ^ (auth.accountId * 7919));
+        const gameMode = body.gameMode === 'CREATIVE' ? 'CREATIVE' : 'SURVIVAL';
+        const planetId =
+          typeof body.planetId === 'string' && PLANET_IDS.has(body.planetId.trim().toLowerCase())
+            ? body.planetId.trim().toLowerCase()
+            : 'earth';
+
+        await env.DB.prepare(
+          `INSERT INTO saved_worlds (id, account_id, name, seed, game_mode, active_planet_id, created_at_ms, last_played_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(rowId, auth.accountId, worldName, seed, gameMode, planetId, now, now)
+          .run();
+
+        const planetComposite = `${worldCompositePrefix(auth.accountId, worldId)}${planetId}`;
+        const planetKeyCol = worldId === 'default' ? planetId : `${worldId}:${planetId}`;
+        await env.DB.prepare(
+          `INSERT OR REPLACE INTO planet_deltas (composite_key, account_id, planet_id, seed, deltas_encoded, updated_at_ms)
+           VALUES (?, ?, ?, ?, '', ?)`
+        )
+          .bind(planetComposite, auth.accountId, planetKeyCol, planetSeedForWorld(seed, planetId), now)
+          .run();
+
+        const created = await env.DB.prepare('SELECT * FROM saved_worlds WHERE id = ? AND account_id = ?')
+          .bind(rowId, auth.accountId)
+          .first<SavedWorldRow>();
+        return jsonResponse(
+          { world: created ? worldRowToApi(created) : null },
+          201,
+          undefined,
+          corsOrigin
+        );
+      }
+    }
+
+    if (path.startsWith('worlds/')) {
+      const auth = await authenticate(request, env);
+      if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, undefined, corsOrigin);
+
+      await ensureSavedWorldsTable(env.DB);
+      const worldId = sanitizeWorldId(path.slice('worlds/'.length));
+      const rowId = `${auth.accountId}_${worldId}`;
+
+      if (method === 'PUT') {
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        if (!body) return jsonResponse({ error: 'Invalid JSON payload' }, 400, undefined, corsOrigin);
+        const existing = await env.DB.prepare('SELECT * FROM saved_worlds WHERE id = ? AND account_id = ?')
+          .bind(rowId, auth.accountId)
+          .first<SavedWorldRow>();
+        if (!existing) return jsonResponse({ error: 'World not found' }, 404, undefined, corsOrigin);
+
+        const nextName = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 40) : existing.name;
+        const nextMode = body.gameMode === 'CREATIVE' ? 'CREATIVE' : body.gameMode === 'SURVIVAL' ? 'SURVIVAL' : existing.game_mode;
+        const nextPlanet =
+          typeof body.activePlanetId === 'string' && PLANET_IDS.has(body.activePlanetId)
+            ? body.activePlanetId
+            : existing.active_planet_id;
+        const now = Date.now();
+
+        await env.DB.prepare(
+          `UPDATE saved_worlds SET name = ?, game_mode = ?, active_planet_id = ?, last_played_at_ms = ?
+           WHERE id = ? AND account_id = ?`
+        )
+          .bind(nextName, nextMode, nextPlanet, now, rowId, auth.accountId)
+          .run();
+
+        const updated = await env.DB.prepare('SELECT * FROM saved_worlds WHERE id = ? AND account_id = ?')
+          .bind(rowId, auth.accountId)
+          .first<SavedWorldRow>();
+        return jsonResponse({ world: updated ? worldRowToApi(updated) : null }, 200, undefined, corsOrigin);
+      }
+
+      if (method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM saved_worlds WHERE id = ? AND account_id = ?')
+          .bind(rowId, auth.accountId)
+          .run();
+        if (worldId !== 'default') {
+          await env.DB.prepare('DELETE FROM planet_deltas WHERE account_id = ? AND planet_id LIKE ?')
+            .bind(auth.accountId, `${worldId}:%`)
+            .run();
+        }
+        return jsonResponse({ ok: true }, 200, undefined, corsOrigin);
       }
     }
 
     if (path.startsWith('world/')) {
-      const auth = await authenticate(request, env.DB);
-      if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const auth = await authenticate(request, env);
+      if (!auth) return jsonResponse({ error: 'Unauthorized' }, 401, undefined, corsOrigin);
 
       const planetId = path.slice('world/'.length).trim().toLowerCase();
       if (!PLANET_IDS.has(planetId)) {
-        return jsonResponse({ error: 'Invalid planet id' }, 400);
+        return jsonResponse({ error: 'Invalid planet id' }, 400, undefined, corsOrigin);
       }
-      const compositeKey = `${auth.accountId}_${planetId}`;
+      const worldId = sanitizeWorldId(url.searchParams.get('worldId'));
+      const compositeKey = `${worldCompositePrefix(auth.accountId, worldId)}${planetId}`;
+      const scopedPlanetId = worldId === 'default' ? planetId : `${worldId}:${planetId}`;
 
       if (method === 'GET') {
         const row = await env.DB.prepare('SELECT * FROM planet_deltas WHERE composite_key = ? AND account_id = ?')
           .bind(compositeKey, auth.accountId)
           .first<DeltaRow>();
+
+        await ensureSavedWorldsTable(env.DB);
+        const worldMeta = await env.DB.prepare('SELECT seed FROM saved_worlds WHERE id = ? AND account_id = ?')
+          .bind(`${auth.accountId}_${worldId}`, auth.accountId)
+          .first<{ seed: number }>();
+
         let defaultSeed = 1337;
         for (let i = 0; i < planetId.length; i++) {
           defaultSeed = ((defaultSeed * 31 + planetId.charCodeAt(i)) & 0x7fffffff) >>> 0;
         }
-        return jsonResponse({
-          planetId,
-          seed: row ? row.seed : defaultSeed + 1337,
-          deltas: row ? decodeDeltas(row.deltas_encoded) : {},
-        });
+        const computedSeed = worldMeta ? planetSeedForWorld(worldMeta.seed, planetId) : defaultSeed + 1337;
+        return jsonResponse(
+          {
+            worldId,
+            planetId,
+            seed: row ? row.seed : computedSeed,
+            deltas: row ? decodeDeltas(row.deltas_encoded) : {},
+          },
+          200,
+          undefined,
+          corsOrigin
+        );
       }
 
       if (method === 'PUT') {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-        if (!body) return jsonResponse({ error: 'Invalid JSON payload' }, 400);
+        if (!body) return jsonResponse({ error: 'Invalid JSON payload' }, 400, undefined, corsOrigin);
 
         const seed = Number.isFinite(Number(body.seed)) ? Math.trunc(Number(body.seed)) : 133742;
         const rawDeltas = body.deltas && typeof body.deltas === 'object' ? (body.deltas as Record<string, unknown>) : {};
@@ -567,16 +955,32 @@ export const onRequest: PagesFunction<Env> = async (context) => {
              deltas_encoded = excluded.deltas_encoded,
              updated_at_ms = excluded.updated_at_ms`
         )
-          .bind(compositeKey, auth.accountId, planetId, seed, encodeDeltas(cleanDeltas), now)
+          .bind(compositeKey, auth.accountId, scopedPlanetId, seed, encodeDeltas(cleanDeltas), now)
           .run();
 
-        return jsonResponse({ ok: true });
+        await ensureSavedWorldsTable(env.DB);
+        await env.DB.prepare('UPDATE saved_worlds SET active_planet_id = ?, last_played_at_ms = ? WHERE id = ? AND account_id = ?')
+          .bind(planetId, now, `${auth.accountId}_${worldId}`, auth.accountId)
+          .run();
+
+        return jsonResponse({ ok: true }, 200, undefined, corsOrigin);
+      }
+
+      if (method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM planet_deltas WHERE composite_key = ? AND account_id = ?')
+          .bind(compositeKey, auth.accountId)
+          .run();
+        return jsonResponse({ ok: true }, 200, undefined, corsOrigin);
       }
     }
 
-    return jsonResponse({ error: 'Not found' }, 404);
+    return jsonResponse({ error: 'Not found' }, 404, undefined, corsOrigin);
   } catch (err) {
     console.error('COSMO API error:', err);
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, corsOrigin);
   }
+}
+
+export const onRequest: PagesFunction<Env> = async (context) => {
+  return handleApiRequest(context.request, context.env);
 };

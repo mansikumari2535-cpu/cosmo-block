@@ -18,15 +18,17 @@ import {
   Rocket,
   ScrollText,
   Search,
+  Settings,
   Shield,
   Sparkles,
   Swords,
+  Users,
   Volume2,
   Wind,
   X,
   Zap,
 } from 'lucide-react';
-import { getSharedCatalog, searchEnderPokemon } from '../bridge/sharedBridge';
+import { getCharactersCatalog, getSharedCatalog, searchEnderPokemon } from '../bridge/sharedBridge';
 import {
   decodeCsvList,
   decodeSlotsString,
@@ -35,7 +37,9 @@ import {
   type HudSnapshot,
   type InventorySlot,
 } from '../types/cosmo';
+import { CharacterSelectModal } from './CharacterSelectModal';
 import { ItemIcon } from './ItemIcon';
+import { SettingsModal } from './SettingsAboutModal';
 
 type InvCategoryFilter = 'ALL' | 'WEAPONS' | 'THROWABLES' | 'TOOLS' | 'BLOCKS' | 'SPECIAL' | 'GEAR_FOOD';
 
@@ -80,6 +84,8 @@ export type ActiveModalType =
   | 'ENDER_POKEDEX'
   | 'CHEST'
   | 'MISSIONS'
+  | 'CHARACTERS'
+  | 'SETTINGS'
   | 'PAUSE';
 
 interface ModalProps {
@@ -243,6 +249,37 @@ export const GameModals: React.FC<ModalProps> = ({
   const [pokedexQuery, setPokedexQuery] = useState('');
 
   if (modal === 'NONE') return null;
+
+  if (modal === 'CHARACTERS') {
+    return (
+      <CharacterSelectModal
+        profile={profile}
+        onSelectCharacter={(cid) => {
+          session.selectCharacter(cid);
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (modal === 'SETTINGS') {
+    return (
+      <SettingsModal
+        profile={profile}
+        onSave={(s) => {
+          session.updateSettings(
+            s.graphicsQuality,
+            s.musicVolume,
+            s.sfxVolume,
+            s.lookSensitivity,
+            s.touchControlsEnabled,
+            s.thirdPersonCamera
+          );
+        }}
+        onClose={onClose}
+      />
+    );
+  }
 
   if (modal === 'INVENTORY') {
     const suits = catalog.items.filter((i) => i.category === 'SUIT');
@@ -1570,8 +1607,27 @@ export const GameModals: React.FC<ModalProps> = ({
           ))}
         </div>
 
-        {/* Mode & Audio Controls + Resume */}
+        {/* Character Switch, Settings, Mode & Audio Quick Controls */}
         <div className="mt-3 space-y-2 border-t border-white/15 pt-2.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenModal('CHARACTERS')}
+              className="flex min-h-[40px] items-center justify-center gap-2 rounded-sm border border-cyan-400/35 bg-black/50 px-2.5 py-1 text-xs font-bold text-cyan-300 hover:bg-white/10"
+            >
+              <Users className="h-4 w-4" />
+              Characters ({decodeCsvList(profile.unlockedCharactersCsv || 'alex_nova,luna_star,orion,blaze').length}/
+              {getCharactersCatalog().length})
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenModal('SETTINGS')}
+              className="flex min-h-[40px] items-center justify-center gap-2 rounded-sm border border-amber-400/35 bg-black/50 px-2.5 py-1 text-xs font-bold text-amber-300 hover:bg-white/10"
+            >
+              <Settings className="h-4 w-4" />
+              Settings
+            </button>
+          </div>
           <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"

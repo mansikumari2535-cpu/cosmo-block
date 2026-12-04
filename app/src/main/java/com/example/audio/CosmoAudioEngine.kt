@@ -19,17 +19,25 @@ class CosmoAudioEngine : CosmoAudioSink {
     private var musicJob: Job? = null
     private var sfxEnabled = true
     private var musicEnabled = true
+    @Volatile private var musicVolume = 0.70f
+    @Volatile private var sfxVolume = 0.85f
     private var bossMode = false
     private var planetPitchFactor = 1.0f
 
     override fun setSettings(music: Boolean, sfx: Boolean) {
         musicEnabled = music
         sfxEnabled = sfx
-        if (!music) {
+        if (!music || musicVolume <= 0.01f) {
             stopAmbientMusic()
         } else if (musicJob == null || musicJob?.isActive != true) {
             startAmbientMusic()
         }
+    }
+
+    fun setVolumes(musicVol: Float, sfxVol: Float, musicOn: Boolean, sfxOn: Boolean) {
+        musicVolume = musicVol.coerceIn(0f, 1f)
+        sfxVolume = sfxVol.coerceIn(0f, 1f)
+        setSettings(musicOn && musicVolume > 0.01f, sfxOn && sfxVolume > 0.01f)
     }
 
     override fun setEnvironment(planetOrder: Int, isBossActive: Boolean) {
@@ -83,7 +91,8 @@ class CosmoAudioEngine : CosmoAudioSink {
                     val baseFreq = scale[step % scale.size] * planetPitchFactor
                     val subFreq = baseFreq * 0.5
                     val tempoHz = if (bossMode) 3.2 else 0.7
-                    val amp = if (bossMode) 1900.0 else 1200.0
+                    val baseAmp = if (bossMode) 1900.0 else 1200.0
+                    val amp = baseAmp * musicVolume.toDouble().coerceIn(0.0, 1.0)
 
                     for (i in 0 until chunkSamples) {
                         phase1 += 2.0 * PI * baseFreq / sampleRate
@@ -142,6 +151,7 @@ class CosmoAudioEngine : CosmoAudioSink {
             val buf = ShortArray(count)
             var phase = 0.0
             var seed = System.nanoTime().toInt()
+            val volScale = volume * sfxVolume.coerceIn(0f, 1f)
             for (i in 0 until count) {
                 val t = i.toFloat() / count
                 val freq = freqStart + (freqEnd - freqStart) * t
@@ -150,18 +160,19 @@ class CosmoAudioEngine : CosmoAudioSink {
                 seed = seed * 1664525 + 1013904223
                 val noise = ((seed shr 16) and 0xFFFF) / 32768.0 - 1.0
                 val signal = sin(phase) * (1.0 - noiseMix) + noise * noiseMix
-                buf[i] = (signal * env * volume * 32000.0).toInt().coerceIn(-32767, 32767).toShort()
+                buf[i] = (signal * env * volScale * 32000.0).toInt().coerceIn(-32767, 32767).toShort()
             }
             playBuffer(sampleRate, buf, durationMs)
         }
     }
 
     private fun playChord(freqs: FloatArray, durationMs: Int, volume: Float) {
-        if (!sfxEnabled) return
+        if (!sfxEnabled || sfxVolume <= 0.01f) return
         scope.launch {
             val sampleRate = 22050
             val count = (sampleRate * durationMs) / 1000
             val buf = ShortArray(count)
+            val volScale = volume * sfxVolume.coerceIn(0f, 1f)
             for (i in 0 until count) {
                 val t = i.toFloat() / count
                 val env = exp(-2.5 * t)
@@ -170,7 +181,7 @@ class CosmoAudioEngine : CosmoAudioSink {
                     sum += sin(2.0 * PI * f * i / sampleRate)
                 }
                 val avg = sum / freqs.size
-                buf[i] = (avg * env * volume * 32000.0).toInt().coerceIn(-32767, 32767).toShort()
+                buf[i] = (avg * env * volScale * 32000.0).toInt().coerceIn(-32767, 32767).toShort()
             }
             playBuffer(sampleRate, buf, durationMs)
         }

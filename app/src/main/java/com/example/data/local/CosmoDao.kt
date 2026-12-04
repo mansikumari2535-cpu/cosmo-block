@@ -47,4 +47,20 @@ interface CosmoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPlanetDelta(delta: PlanetDeltaEntity)
+
+    @Query("DELETE FROM planet_deltas WHERE accountId = :accountId AND planetId LIKE :prefix")
+    suspend fun deletePlanetDeltasByPrefix(accountId: Long, prefix: String)
+
+    // --- Saved Worlds (strictly scoped by accountId) ---
+    @Query("SELECT * FROM saved_worlds WHERE accountId = :accountId ORDER BY lastPlayedAtMs DESC")
+    suspend fun getSavedWorlds(accountId: Long): List<SavedWorldEntity>
+
+    @Query("SELECT * FROM saved_worlds WHERE accountId = :accountId AND worldId = :worldId LIMIT 1")
+    suspend fun getSavedWorld(accountId: Long, worldId: String): SavedWorldEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSavedWorld(world: SavedWorldEntity)
+
+    @Query("DELETE FROM saved_worlds WHERE accountId = :accountId AND worldId = :worldId")
+    suspend fun deleteSavedWorld(accountId: Long, worldId: String)
 }

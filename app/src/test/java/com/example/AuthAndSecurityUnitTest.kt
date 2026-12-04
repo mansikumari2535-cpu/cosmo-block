@@ -10,6 +10,7 @@ import com.example.data.local.AccountEntity
 import com.example.data.local.CommanderProgressEntity
 import com.example.data.local.CosmoDao
 import com.example.data.local.PlanetDeltaEntity
+import com.example.data.local.SavedWorldEntity
 import com.example.data.local.SessionEntity
 import com.example.data.security.PasswordHasher
 import com.example.data.toDomain
@@ -45,6 +46,7 @@ class AuthAndSecurityUnitTest {
         private val sessions = mutableMapOf<String, SessionEntity>()
         private val progressFlow = MutableStateFlow<Map<Long, CommanderProgressEntity>>(emptyMap())
         private val deltas = mutableMapOf<String, PlanetDeltaEntity>()
+        private val worlds = mutableMapOf<String, SavedWorldEntity>()
         private var nextId = 1L
 
         override suspend fun insertAccount(account: AccountEntity): Long {
@@ -93,6 +95,27 @@ class AuthAndSecurityUnitTest {
 
         override suspend fun upsertPlanetDelta(delta: PlanetDeltaEntity) {
             deltas[delta.compositeKey] = delta
+        }
+
+        override suspend fun deletePlanetDeltasByPrefix(accountId: Long, prefix: String) {
+            val cleanPrefix = prefix.removeSuffix("%")
+            deltas.entries.removeAll { it.value.accountId == accountId && it.value.planetId.startsWith(cleanPrefix) }
+        }
+
+        override suspend fun getSavedWorlds(accountId: Long): List<SavedWorldEntity> {
+            return worlds.values.filter { it.accountId == accountId }.sortedByDescending { it.lastPlayedAtMs }
+        }
+
+        override suspend fun getSavedWorld(accountId: Long, worldId: String): SavedWorldEntity? {
+            return worlds["${accountId}_${worldId}"]
+        }
+
+        override suspend fun upsertSavedWorld(world: SavedWorldEntity) {
+            worlds[world.compositeWorldId] = world
+        }
+
+        override suspend fun deleteSavedWorld(accountId: Long, worldId: String) {
+            worlds.remove("${accountId}_${worldId}")
         }
     }
 
@@ -210,5 +233,21 @@ class AuthAndSecurityUnitTest {
         assertEquals(1, roundTripped.furnaceUpgradeLevel)
         assertEquals(mapOf("a" to 3L), decodeLongMap(encodeLongMap(mapOf("a" to 3L))))
         assertEquals(listOf("earth", "moon"), decodeCsv("earth,moon"))
+
+        // Multi-world creation without requiring a seed preserves independent worlds
+        val initialWorlds = cosmoRepo.listSavedWorlds(reloginA.accountId).getOrThrow()
+        assertEquals(1, initialWorlds.size)
+        val created = cosmoRepo.createSavedWorld(
+            accountId = reloginA.accountId,
+            name = "Frontier Two",
+            gameMode = "SURVIVAL",
+            optionalSeedText = null,
+            planetId = "earth"
+        ).getOrThrow()
+        assertTrue(created.seed > 0L)
+        val updatedWorlds = cosmoRepo.listSavedWorlds(reloginA.accountId).getOrThrow()
+        assertEquals(2, updatedWorlds.size)
+        assertTrue(cosmoRepo.loadPlanetDelta(reloginA.accountId, "earth", created.worldId).getOrThrow().deltas.isEmpty())
+        assertEquals(5L, cosmoRepo.loadPlanetDelta(reloginA.accountId, "earth", "default").getOrThrow().deltas["-10,34,30"])
     }
 }

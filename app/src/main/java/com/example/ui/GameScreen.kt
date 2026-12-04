@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Flight
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
@@ -128,6 +130,8 @@ private enum class ActiveModal {
     ENDER_POKEDEX,
     CHEST,
     MISSIONS,
+    CHARACTERS,
+    SETTINGS,
     PAUSE
 }
 
@@ -369,10 +373,17 @@ fun GameScreen(viewModel: CosmoViewModel) {
                                 )
                             }
                             Text(
-                                text = "Pos: ${hud.playerX}, ${hud.playerY}, ${hud.playerZ} • ${if (isCreative) "Creative" else "Survival"}",
+                                text = "Pos: ${hud.playerX}, ${hud.playerY}, ${hud.playerZ} • ${hud.characterName} • ${if (isCreative) "Creative" else "Survival"}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
+                            if (hud.scannedTargetInfo != null) {
+                                Text(
+                                    text = "SCAN: ${hud.scannedTargetInfo}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CosmoCyan
+                                )
+                            }
                             if (hud.hazardActive) {
                                 Text(
                                     "HAZARD: Equip Nether/Starforged Suit!",
@@ -476,6 +487,12 @@ fun GameScreen(viewModel: CosmoViewModel) {
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    HudIconButton(Icons.Default.Face, "Characters", EmeraldBio, "hud_characters_button") {
+                        activeModal = ActiveModal.CHARACTERS
+                    }
+                    HudIconButton(Icons.Default.Settings, "Settings", TextPrimary, "hud_settings_button") {
+                        activeModal = ActiveModal.SETTINGS
+                    }
                     HudIconButton(Icons.Default.Construction, "Crafting", CosmoViolet, "hud_crafting_button") {
                         activeModal = ActiveModal.CRAFTING_TABLE
                     }
@@ -641,34 +658,36 @@ fun GameScreen(viewModel: CosmoViewModel) {
                 }
             }
 
-            // BOTTOM-LEFT: Analog Touch Joystick + Sprint Toggle (kept clear of bottom hotbar)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 52.dp),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    HudIconButton(
-                        icon = Icons.Default.DirectionsRun,
-                        contentDesc = "Sprint",
-                        tint = if (sprintActive) EmeraldBio else TextPrimary,
-                        testTag = "hud_sprint_button",
-                        onClick = {
-                            viewModel.toggleSprint()
-                            sprintActive = viewModel.simulation.sprintMode
-                            sneakActive = viewModel.simulation.sneakMode
+            // BOTTOM-LEFT: Analog Touch Joystick + Sprint Toggle (when touch controls are enabled)
+            if (profile.touchControlsEnabled) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(bottom = 52.dp),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HudIconButton(
+                            icon = Icons.Default.DirectionsRun,
+                            contentDesc = "Sprint",
+                            tint = if (sprintActive) EmeraldBio else TextPrimary,
+                            testTag = "hud_sprint_button",
+                            onClick = {
+                                viewModel.toggleSprint()
+                                sprintActive = viewModel.simulation.sprintMode
+                                sneakActive = viewModel.simulation.sneakMode
+                            }
+                        )
+                    }
+
+                    TouchJoystick(
+                        onMove = { ix, iy ->
+                            viewModel.simulation.moveInputX = ix
+                            viewModel.simulation.moveInputY = iy
                         }
                     )
                 }
-
-                TouchJoystick(
-                    onMove = { ix, iy ->
-                        viewModel.simulation.moveInputX = ix
-                        viewModel.simulation.moveInputY = iy
-                    }
-                )
             }
 
             // BOTTOM-CENTER: Health, Armor, Oxygen, Hunger, Green XP Bar & 9-Slot Minecraft Hotbar + Backpack
@@ -791,13 +810,14 @@ fun GameScreen(viewModel: CosmoViewModel) {
             }
 
             // BOTTOM-RIGHT: Action Buttons positioned above Hotbar
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 52.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            if (profile.touchControlsEnabled) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = 52.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                 if (hud.nearLaunchpad) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -870,9 +890,28 @@ fun GameScreen(viewModel: CosmoViewModel) {
                     }
                 }
 
-                // Contextual Combat / Throwable Row (Reload / Throw / Special Heal)
-                if (hud.isHeldBlaster || hud.isHeldThrowable || hud.isHeldSpecialUsable) {
+                // Contextual Combat / Throwable / Character Active Ability Row
+                if (hud.isHeldBlaster || hud.isHeldThrowable || hud.isHeldSpecialUsable || hud.hasActiveAbility) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (hud.hasActiveAbility) {
+                            val abilityLabel = when {
+                                hud.cloakActive -> "CLOAK"
+                                hud.abilityCooldownRemaining > 0.1f -> "${hud.abilityCooldownRemaining.roundToInt()}s"
+                                else -> "ABILITY"
+                            }
+                            MinecraftActionButton(
+                                icon = Icons.Default.AutoAwesome,
+                                label = abilityLabel,
+                                contentDesc = "Activate ${hud.abilityName}",
+                                containerColor = if (hud.cloakActive) Color(0xCC2E1065) else Color(0xCC1E293B),
+                                borderColor = if (hud.cloakActive) CosmoViolet else if (hud.abilityCooldownRemaining <= 0.1f) EmeraldBio else TextSecondary,
+                                iconTint = if (hud.cloakActive) CosmoViolet else EmeraldBio,
+                                testTag = "action_character_ability",
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clickable { viewModel.triggerCharacterAbility() }
+                            )
+                        }
                         if (hud.isHeldThrowable) {
                             MinecraftActionButton(
                                 icon = Icons.AutoMirrored.Filled.Send,
@@ -1026,6 +1065,7 @@ fun GameScreen(viewModel: CosmoViewModel) {
                             }
                     )
                 }
+                }
             }
         }
 
@@ -1134,6 +1174,19 @@ fun GameScreen(viewModel: CosmoViewModel) {
             profile = profile,
             onDismiss = { activeModal = ActiveModal.NONE }
         )
+        ActiveModal.CHARACTERS -> CharacterSelectModal(
+            profile = profile,
+            onSelectCharacter = { id ->
+                viewModel.selectCharacter(id)
+                activeModal = ActiveModal.NONE
+            },
+            onDismiss = { activeModal = ActiveModal.NONE }
+        )
+        ActiveModal.SETTINGS -> SettingsModal(
+            profile = profile,
+            onSaveSettings = viewModel::updateSettings,
+            onDismiss = { activeModal = ActiveModal.NONE }
+        )
         ActiveModal.PAUSE -> PauseModal(
             profile = profile,
             flyMode = hud.flyMode,
@@ -1149,6 +1202,12 @@ fun GameScreen(viewModel: CosmoViewModel) {
             },
             onOpenInventory = {
                 activeModal = ActiveModal.INVENTORY
+            },
+            onOpenCharacters = {
+                activeModal = ActiveModal.CHARACTERS
+            },
+            onOpenSettings = {
+                activeModal = ActiveModal.SETTINGS
             },
             onDropHeldItem = {
                 viewModel.dropSelectedHotbarItem(wholeStack = false)

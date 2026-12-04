@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS commander_profiles (
     armor_upgrade INTEGER NOT NULL DEFAULT 0,
     suit_upgrade INTEGER NOT NULL DEFAULT 0,
     furnace_upgrade INTEGER NOT NULL DEFAULT 0,
+    selected_character_id TEXT NOT NULL DEFAULT 'alex_nova',
+    unlocked_characters_csv TEXT NOT NULL DEFAULT 'alex_nova,luna_star,orion,blaze',
+    graphics_quality TEXT NOT NULL DEFAULT 'MEDIUM',
+    music_volume REAL NOT NULL DEFAULT 0.70,
+    sfx_volume REAL NOT NULL DEFAULT 0.85,
+    look_sensitivity REAL NOT NULL DEFAULT 1.0,
+    touch_controls_enabled INTEGER NOT NULL DEFAULT 1,
     updated_at_ms INTEGER NOT NULL,
     FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
 );
@@ -68,3 +75,17 @@ CREATE TABLE IF NOT EXISTS planet_deltas (
 );
 
 CREATE INDEX IF NOT EXISTS idx_planet_deltas_account ON planet_deltas(account_id, planet_id);
+
+CREATE TABLE IF NOT EXISTS saved_worlds (
+    id TEXT PRIMARY KEY NOT NULL,
+    account_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    game_mode TEXT NOT NULL DEFAULT 'SURVIVAL',
+    active_planet_id TEXT NOT NULL DEFAULT 'earth',
+    created_at_ms INTEGER NOT NULL,
+    last_played_at_ms INTEGER NOT NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_worlds_account ON saved_worlds(account_id, last_played_at_ms DESC);
