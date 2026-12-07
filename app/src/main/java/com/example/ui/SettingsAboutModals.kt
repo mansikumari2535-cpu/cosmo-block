@@ -386,11 +386,11 @@ fun AboutModal(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text("KEY FEATURES", style = MaterialTheme.typography.labelMedium, color = CosmoCyan)
-                            Text("• ${CharacterCatalog.characters.size} unique playable 3D voxel characters with distinct models & perks", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("• ${CharacterCatalog.characters.size} playable 3D heroes plus Create Your Own Character editor with live 3D preview", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             Text("• Infinite procedural terrain with unique biomes, ores, atmospheres & bosses per world", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             Text("• Minetest-inspired hotbar, 36-slot inventory, 3x3 crafting, smelting furnace & Redstone circuits", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             Text("• Arcade energy blasters, reload mechanics, curved-arc throwable bottles & stones", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            Text("• Upgrade Forge tracks, Verity Warden & all 1,025 Ender Poké-Team encounters", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("• Upgrade Forge tracks, Verity Warden, The Wither & 6 Cosmic Beasts (Void Titan) in The End", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
 

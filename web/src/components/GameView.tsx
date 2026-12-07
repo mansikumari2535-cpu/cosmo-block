@@ -238,6 +238,7 @@ export const GameView: React.FC<GameViewProps> = ({
   const canvasResizeFnRef = useRef<(() => void) | null>(null);
   const latestProfileRef = useRef<CommanderProfileApi>(initialProfile);
   latestProfileRef.current = profile;
+  const travelPlanetFnRef = useRef<((planetId: string) => void) | null>(null);
 
   const appendChatLog = useCallback((text: string, tone: ChatLogEntry['tone'] = 'sys') => {
     setChatLog((prev) => [...prev.slice(-14), { id: chatIdRef.current++, text, tone }]);
@@ -329,6 +330,8 @@ export const GameView: React.FC<GameViewProps> = ({
         } else if (kind === 'modal') {
           const valid = payload as ActiveModalType;
           setActiveModal(valid);
+        } else if (kind === 'activateEndPortal') {
+          travelPlanetFnRef.current?.(payload || 'end');
         }
       }
     );
@@ -378,7 +381,8 @@ export const GameView: React.FC<GameViewProps> = ({
       initialProfile.musicVolume ?? (initialProfile.musicEnabled ? 0.7 : 0),
       initialProfile.sfxVolume ?? (initialProfile.sfxEnabled ? 0.85 : 0),
       initialProfile.lookSensitivity ?? 1.0,
-      initialProfile.touchControlsEnabled ?? true
+      initialProfile.touchControlsEnabled ?? true,
+      initialProfile.customCharacterEncoded || ''
     );
     audio.setVolumes(
       initialProfile.musicVolume ?? (initialProfile.musicEnabled ? 0.7 : 0),
@@ -867,6 +871,9 @@ export const GameView: React.FC<GameViewProps> = ({
       setWarpingPlanetName(null);
     }
   };
+  travelPlanetFnRef.current = (planetId: string) => {
+    void handleTravelPlanet(planetId);
+  };
 
   const handleSaveAndMenu = async () => {
     await flushCloudSave();
@@ -899,8 +906,11 @@ export const GameView: React.FC<GameViewProps> = ({
     if (target === 'Chest' || hud.nearChest) return 'Open Chest [E]';
     if (target === 'Rocket Pad' || hud.nearLaunchpad) return 'Open Worlds & Bosses [E]';
     if (target === 'Upgrade Forge') return 'Open Upgrade Forge [E]';
+    if (target === 'End Portal') {
+      return activePlanet.id === 'sun' ? 'Enter The End [E]' : 'Sun Required to Activate [E]';
+    }
     return null;
-  }, [hud.targetBlockName, hud.nearChest, hud.nearLaunchpad]);
+  }, [hud.targetBlockName, hud.nearChest, hud.nearLaunchpad, activePlanet.id]);
 
   if (webglError) {
     return (
@@ -1108,8 +1118,9 @@ export const GameView: React.FC<GameViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveModal('ENDER_POKEDEX')}
-              title="Ender Poké-Team (1,025)"
+              data-testid="hud_beasts_button"
+              onClick={() => setActiveModal('COSMIC_BEASTS')}
+              title="Cosmic Beasts & Bosses (6)"
               className="flex h-8 w-8 items-center justify-center rounded-sm border border-white/25 bg-black/60 text-violet-300 hover:border-white"
             >
               <Sparkles className="h-4 w-4" />

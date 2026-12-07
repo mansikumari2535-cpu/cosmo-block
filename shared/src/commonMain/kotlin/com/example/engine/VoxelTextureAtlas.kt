@@ -159,6 +159,28 @@ object VoxelTextureAtlas {
             BlockType.METHANE_CRYSTAL -> 95
             BlockType.NEPTUNE_SLATE -> 96
             BlockType.TRIDENTITE_ORE -> 97
+            BlockType.SCULK -> 98
+            BlockType.SCULK_SENSOR -> if (face == BlockFace.TOP) 99 else 100
+            BlockType.SCULK_SHRIEKER -> when (face) {
+                BlockFace.TOP -> 101
+                BlockFace.BOTTOM -> 98
+                else -> 102
+            }
+            BlockType.SCULK_CATALYST -> if (face == BlockFace.TOP) 103 else 104
+            BlockType.SCULK_VEIN -> 105
+            BlockType.DEEPSLATE_BRICKS -> 106
+            BlockType.REINFORCED_DEEPSLATE -> if (face == BlockFace.TOP || face == BlockFace.BOTTOM) 107 else 108
+            BlockType.SOUL_LANTERN -> if (face == BlockFace.TOP || face == BlockFace.BOTTOM) 109 else 110
+            BlockType.SOUL_SAND -> 111
+            BlockType.SOUL_SOIL -> 112
+            BlockType.WITHER_SKELETON_SKULL -> when (face) {
+                BlockFace.SOUTH, BlockFace.NORTH -> 113
+                else -> 114
+            }
+            BlockType.END_PORTAL -> if (face == BlockFace.TOP || face == BlockFace.BOTTOM) 115 else 116
+            BlockType.VOID_CRYSTAL -> 117
+            BlockType.LUMINOUS_FLORA -> 118
+            BlockType.ABYSSAL_SPIRES -> 119
         }.coerceIn(0, TOTAL_TILES - 1)
     }
 
@@ -738,6 +760,166 @@ object VoxelTextureAtlas {
             95 -> sampleOre(x, y, 94, 0xFF0E7490.toInt(), 0xFFCFFAFE.toInt(), 950) // Methane Crystal
             96 -> shadeArgb(if (n > 170) 0xFF1E3A8A.toInt() else 0xFF1D4ED8.toInt(), grain) // Neptune Slate
             97 -> sampleOre(x, y, 96, 0xFF00F5D4.toInt(), 0xFFCCFFF5.toInt(), 970) // Tridentite Ore
+            // 98: Sculk (dark abyssal teal with luminous cyan stardust spots)
+            98 -> when {
+                n > 232 || ((x * 5 + y * 9) % 29 == 0) -> 0xFF00E5FF.toInt()
+                n > 175 -> 0xFF0F404D.toInt()
+                n > 90 -> 0xFF09222C.toInt()
+                else -> 0xFF041118.toInt()
+            }
+            // 99: Sculk Sensor Top (cyan acoustic tendrils & core ring)
+            99 -> {
+                val center = x in 5..10 && y in 5..10
+                val tendrilTip = (x in 1..3 && y in 1..3) || (x in 12..14 && y in 1..3) || (x in 1..3 && y in 12..14) || (x in 12..14 && y in 12..14)
+                when {
+                    tendrilTip -> if (x in 2..2 || y in 2..2 || x == 13 || y == 13) 0xFFBDF8FF.toInt() else 0xFF00D4C8.toInt()
+                    edge -> 0xFF0B2530.toInt()
+                    center -> if ((x + y) % 2 == 0) 0xFF00F5D4.toInt() else 0xFF0891B2.toInt()
+                    else -> if (n > 170) 0xFF0E3B4A.toInt() else 0xFF08222B.toInt()
+                }
+            }
+            // 100: Sculk Sensor Side
+            100 -> when {
+                y <= 3 && (x in 2..4 || x in 11..13) -> if (y <= 1) 0xFFBDF8FF.toInt() else 0xFF00E5FF.toInt()
+                y == 4 -> 0xFF00B4D8.toInt()
+                y in 6..13 && !edge -> if (n > 190) 0xFF00C2B8.toInt() else 0xFF0B2C38.toInt()
+                else -> 0xFF061922.toInt()
+            }
+            // 101: Sculk Shrieker Top (bone-white outer ring & cyan soul vortex)
+            101 -> {
+                val inner = x in 4..11 && y in 4..11
+                val core = x in 6..9 && y in 6..9
+                when {
+                    core -> if ((x + y) % 2 == 0) 0xFFE0FFFF.toInt() else 0xFF00F5D4.toInt()
+                    inner -> if (x == 4 || x == 11 || y == 4 || y == 11) 0xFFE6DEC8.toInt() else 0xFF07232E.toInt()
+                    else -> shadeArgb(0xFF09222C.toInt(), grain)
+                }
+            }
+            // 102: Sculk Shrieker Side (dark sculk base + bone-white fangs & cyan core)
+            102 -> when {
+                y >= 11 -> shadeArgb(0xFF08222C.toInt(), grain)
+                (x in 2..4 || x in 11..13) && y in 2..10 -> if (x == 3 || x == 12) 0xFFF3ECE0.toInt() else 0xFFCFC6B2.toInt()
+                x in 6..9 && y in 4..10 -> if (y in 5..8) 0xFF00F5D4.toInt() else 0xFF083344.toInt()
+                else -> 0xFF071B24.toInt()
+            }
+            // 103: Sculk Catalyst Top (pale bone bloom speckled with sculk buds)
+            103 -> when {
+                edge -> 0xFF0A242E.toInt()
+                n > 205 -> 0xFF00D4C8.toInt()
+                n > 155 -> 0xFFD0C9B8.toInt()
+                else -> 0xFFEAE3D2.toInt()
+            }
+            // 104: Sculk Catalyst Side
+            104 -> when {
+                y <= 2 -> 0xFFE6DEC8.toInt()
+                edge -> 0xFF06161E.toInt()
+                x in 5..10 && y in 6..11 -> 0xFF00E5FF.toInt()
+                else -> shadeArgb(0xFF0A242E.toInt(), grain)
+            }
+            // 105: Sculk Vein (dark slate veined with glowing cyan tendrils)
+            105 -> {
+                val vein = (x == y || x + y == 15 || (y == 7 && x in 2..13) || (x == 8 && y in 3..12))
+                when {
+                    vein && n > 90 -> 0xFF00F5D4.toInt()
+                    n > 210 -> 0xFF00B4D8.toInt()
+                    else -> shadeArgb(0xFF1A2229.toInt(), grain)
+                }
+            }
+            // 106: Deepslate Bricks
+            106 -> {
+                val mortar = (y % 4 == 0) || (((x + (y / 4) * 4) % 8) == 0)
+                if (mortar) 0xFF1E2026.toInt() else shadeArgb(0xFF3E4049.toInt(), grain)
+            }
+            // 107: Reinforced Deepslate Top
+            107 -> {
+                val border = x <= 2 || x >= 13 || y <= 2 || y >= 13
+                val innerFrame = x in 4..11 && y in 4..11
+                when {
+                    border -> shadeArgb(0xFF282E36.toInt(), grain)
+                    innerFrame && (x == 4 || x == 11 || y == 4 || y == 11) -> 0xFF6B858E.toInt()
+                    innerFrame -> shadeArgb(0xFF1A2026.toInt(), grain)
+                    else -> 0xFF3E4A52.toInt()
+                }
+            }
+            // 108: Reinforced Deepslate Side
+            108 -> when {
+                y <= 2 || y >= 13 -> shadeArgb(0xFF282E36.toInt(), grain)
+                x % 4 == 0 -> 0xFF5D7680.toInt()
+                x % 4 == 1 -> 0xFF3A464F.toInt()
+                else -> 0xFF1E242B.toInt()
+            }
+            // 109: Soul Lantern Top / Base
+            109 -> if (edge) 0xFF1F2630.toInt() else 0xFF374151.toInt()
+            // 110: Soul Lantern Side (forged iron frame + luminous cyan soul fire)
+            110 -> when {
+                x <= 2 || x >= 13 || y <= 2 || y >= 13 -> 0xFF242C36.toInt()
+                x in 6..9 && y in 5..10 -> 0xFFE0FFFF.toInt()
+                x in 4..11 && y in 4..11 -> 0xFF00F5D4.toInt()
+                else -> 0xFF374151.toInt()
+            }
+            // 111: Soul Sand (dark umber sand with haunting sunken faces)
+            111 -> {
+                val soulFace = ((x == 4 || x == 6) && y == 4) || (x == 5 && y == 6) ||
+                    ((x == 10 || x == 12) && y == 10) || (x == 11 && y == 12)
+                if (soulFace) 0xFF261A14.toInt() else shadeArgb(if (n > 170) 0xFF5E4739.toInt() else 0xFF47352A.toInt(), grain)
+            }
+            // 112: Soul Soil (fibrous dark soul earth)
+            112 -> {
+                val streak = (x + y * 2) % 6 == 0
+                if (streak) 0xFF2C2019.toInt() else shadeArgb(if (n > 180) 0xFF564236.toInt() else 0xFF423127.toInt(), grain)
+            }
+            // 113: Wither Skeleton Skull Front (charred skull face with glowing ash eyes & teeth)
+            113 -> {
+                val eyeL = x in 3..5 && y in 6..8
+                val eyeR = x in 10..12 && y in 6..8
+                val nose = x in 7..8 && y in 9..10
+                val teeth = y in 12..13 && x in 4..11 && x % 2 == 0
+                when {
+                    eyeL || eyeR -> 0xFF9CA3AF.toInt()
+                    nose -> 0xFF0B0A0D.toInt()
+                    teeth -> 0xFF6B7280.toInt()
+                    else -> shadeArgb(0xFF232026.toInt(), grain)
+                }
+            }
+            // 114: Wither Skeleton Skull Top / Side
+            114 -> shadeArgb(if (n > 190) 0xFF2E2A32.toInt() else 0xFF1B181E.toInt(), grain)
+            // 115: End Portal Swirling Abyssal Vortex (violet-cyan-solar gold portal core)
+            115 -> {
+                val dx = x - 7.5f
+                val dy = y - 7.5f
+                val d2 = dx * dx + dy * dy
+                when {
+                    edge -> if ((x + y) % 3 == 0) 0xFFFFD60A.toInt() else 0xFF1F1630.toInt()
+                    d2 < 8f -> 0xFF00F5D4.toInt()
+                    d2 < 24f -> if ((x + y) % 2 == 0) 0xFF9D4EDD.toInt() else 0xFF7C3AED.toInt()
+                    else -> if ((x * 2 + y) % 5 == 0) 0xFF38BDF8.toInt() else 0xFF2E1065.toInt()
+                }
+            }
+            // 116: End Portal Frame Side (obsidian casing with solar-gold & cyan portal eye inlay)
+            116 -> when {
+                y <= 2 -> 0xFF00F5D4.toInt()
+                edge -> 0xFF1A1128.toInt()
+                x in 5..10 && y in 5..10 -> if (x in 7..8 && y in 7..8) 0xFFFFEA00.toInt() else 0xFF9D4EDD.toInt()
+                else -> shadeArgb(0xFF2D1E45.toInt(), grain)
+            }
+            // 117: Void Crystal (faceted luminous cyan-amethyst crystalline block)
+            117 -> when {
+                edge -> 0xFFBAE6FD.toInt()
+                (x + y) % 4 == 0 -> 0xFFE0F2FE.toInt()
+                x in 5..10 && y in 4..11 -> 0xFF9D4EDD.toInt()
+                else -> shadeArgb(0xFF38BDF8.toInt(), grain)
+            }
+            // 118: Luminous Flora (emerald vine block speckled with glowing cosmic blossom buds)
+            118 -> when {
+                (x in 4..6 && y in 3..5) || (x in 10..12 && y in 8..10) -> 0xFFF472B6.toInt()
+                (x + y * 3) % 7 == 0 -> 0xFFA7F3D0.toInt()
+                else -> shadeArgb(if (n > 170) 0xFF10B981.toInt() else 0xFF065F46.toInt(), grain)
+            }
+            // 119: Purpur Basalt Spire Block
+            119 -> {
+                val seam = (y % 8 == 0) || (((x + (y / 8) * 4) % 8) == 0)
+                if (seam) 0xFF240C47.toInt() else shadeArgb(if (n > 175) 0xFF6D28D9.toInt() else 0xFF4C1D95.toInt(), grain)
+            }
             else -> sampleTilePixel(2, x, y)
         }
     }

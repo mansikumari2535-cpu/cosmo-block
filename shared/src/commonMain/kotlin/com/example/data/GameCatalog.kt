@@ -125,7 +125,22 @@ enum class BlockType(
     URANUS_ICE(77, "Cyan Cryostone", 1.6f, true, false, false, ToolType.PICKAXE, 1, "URANUS_ICE", 0xFF22D3EE.toInt(), 0xFF0891B2.toInt(), 0xFFA5F3FC.toInt()),
     METHANE_CRYSTAL(78, "Methane Crystal", 2.7f, true, false, true, ToolType.PICKAXE, 2, "METHANE_CRYSTAL", 0xFF06B6D4.toInt(), 0xFF0E7490.toInt(), 0xFFCFFAFE.toInt()),
     NEPTUNE_SLATE(79, "Neptunian Slate", 2.2f, true, false, false, ToolType.PICKAXE, 1, "NEPTUNE_SLATE", 0xFF1D4ED8.toInt(), 0xFF1E3A8A.toInt(), 0xFF60A5FA.toInt()),
-    TRIDENTITE_ORE(80, "Tridentite Ore", 3.4f, true, false, true, ToolType.PICKAXE, 2, "TRIDENTITE_ORE", 0xFF00F5D4.toInt(), 0xFF1E3A8A.toInt(), 0xFF99F6E4.toInt());
+    TRIDENTITE_ORE(80, "Tridentite Ore", 3.4f, true, false, true, ToolType.PICKAXE, 2, "TRIDENTITE_ORE", 0xFF00F5D4.toInt(), 0xFF1E3A8A.toInt(), 0xFF99F6E4.toInt()),
+    SCULK(81, "Sculk", 0.8f, true, false, false, ToolType.SHOVEL, 0, "SCULK", 0xFF0A242E.toInt(), 0xFF06161E.toInt(), 0xFF00C2B8.toInt()),
+    SCULK_SENSOR(82, "Sculk Sensor", 1.2f, true, false, true, ToolType.SHOVEL, 0, "SCULK_SENSOR", 0xFF082936.toInt(), 0xFF00E5FF.toInt(), 0xFFBDF8FF.toInt()),
+    SCULK_SHRIEKER(83, "Sculk Shrieker", 1.8f, true, false, true, ToolType.SHOVEL, 1, "SCULK_SHRIEKER", 0xFF0B2530.toInt(), 0xFFE6DEC8.toInt(), 0xFF00F5D4.toInt()),
+    SCULK_CATALYST(84, "Sculk Catalyst", 1.8f, true, false, true, ToolType.SHOVEL, 1, "SCULK_CATALYST", 0xFF0C222B.toInt(), 0xFFE5DFCE.toInt(), 0xFF00D4C8.toInt()),
+    SCULK_VEIN(85, "Sculk Vein", 0.4f, true, false, false, ToolType.SHOVEL, 0, "SCULK_VEIN", 0xFF0E323D.toInt(), 0xFF09222B.toInt(), 0xFF00F5D4.toInt()),
+    DEEPSLATE_BRICKS(86, "Deepslate Bricks", 3.0f, true, false, false, ToolType.PICKAXE, 1, "DEEPSLATE_BRICKS", 0xFF3E3F47.toInt(), 0xFF282930.toInt(), 0xFF565863.toInt()),
+    REINFORCED_DEEPSLATE(87, "Reinforced Deepslate", 8.5f, true, false, false, ToolType.PICKAXE, 3, "REINFORCED_DEEPSLATE", 0xFF2D333B.toInt(), 0xFF1A2229.toInt(), 0xFF4F6670.toInt()),
+    SOUL_LANTERN(88, "Soul Lantern", 1.2f, true, true, true, ToolType.PICKAXE, 0, "SOUL_LANTERN", 0xFF2B3440.toInt(), 0xFF00F5D4.toInt(), 0xFFE0FFFF.toInt()),
+    SOUL_SAND(89, "Soul Sand", 0.6f, true, false, false, ToolType.SHOVEL, 0, "SOUL_SAND", 0xFF544033.toInt(), 0xFF3B2B22.toInt(), 0xFF6B5344.toInt()),
+    SOUL_SOIL(90, "Soul Soil", 0.6f, true, false, false, ToolType.SHOVEL, 0, "SOUL_SOIL", 0xFF4A392E.toInt(), 0xFF34261E.toInt(), 0xFF614C3E.toInt()),
+    WITHER_SKELETON_SKULL(91, "Wither Skeleton Skull", 1.0f, true, false, true, ToolType.PICKAXE, 0, "WITHER_SKELETON_SKULL", 0xFF242126.toInt(), 0xFF141115.toInt(), 0xFF6E7681.toInt()),
+    END_PORTAL(92, "End Portal", 3.5f, true, true, true, ToolType.PICKAXE, 2, "END_PORTAL", 0xFF7C3AED.toInt(), 0xFF00F5D4.toInt(), 0xFFFFD60A.toInt()),
+    VOID_CRYSTAL(93, "Void Crystal", 2.4f, true, true, true, ToolType.PICKAXE, 2, "VOID_CRYSTAL", 0xFF38BDF8.toInt(), 0xFF9D4EDD.toInt(), 0xFFE0F2FE.toInt()),
+    LUMINOUS_FLORA(94, "Luminous Flora", 0.5f, true, true, true, ToolType.NONE, 0, "LUMINOUS_FLORA", 0xFF10B981.toInt(), 0xFF34D399.toInt(), 0xFFA7F3D0.toInt()),
+    ABYSSAL_SPIRES(95, "Purpur Basalt", 2.8f, true, false, false, ToolType.PICKAXE, 2, "ABYSSAL_SPIRES", 0xFF4C1D95.toInt(), 0xFF2E1065.toInt(), 0xFFC084FC.toInt());
 
     companion object {
         fun fromId(id: Int): BlockType = entries.firstOrNull { it.id == id } ?: AIR
@@ -371,6 +386,21 @@ object GameCatalog {
         GameItem("METHANE_CRYSTAL", "Methane Crystal", ItemCategory.BLOCK, 64, BlockType.METHANE_CRYSTAL, colorArgb = 0xFF06B6D4.toInt()),
         GameItem("NEPTUNE_SLATE", "Neptunian Slate", ItemCategory.BLOCK, 64, BlockType.NEPTUNE_SLATE, colorArgb = 0xFF1D4ED8.toInt()),
         GameItem("TRIDENTITE_ORE", "Tridentite Ore", ItemCategory.BLOCK, 64, BlockType.TRIDENTITE_ORE, colorArgb = 0xFF00F5D4.toInt()),
+        GameItem("SCULK", "Sculk", ItemCategory.BLOCK, 64, BlockType.SCULK, colorArgb = 0xFF0A242E.toInt()),
+        GameItem("SCULK_SENSOR", "Sculk Sensor", ItemCategory.BLOCK, 64, BlockType.SCULK_SENSOR, colorArgb = 0xFF00E5FF.toInt()),
+        GameItem("SCULK_SHRIEKER", "Sculk Shrieker", ItemCategory.BLOCK, 64, BlockType.SCULK_SHRIEKER, colorArgb = 0xFF00F5D4.toInt()),
+        GameItem("SCULK_CATALYST", "Sculk Catalyst", ItemCategory.BLOCK, 64, BlockType.SCULK_CATALYST, colorArgb = 0xFFE5DFCE.toInt()),
+        GameItem("SCULK_VEIN", "Sculk Vein", ItemCategory.BLOCK, 64, BlockType.SCULK_VEIN, colorArgb = 0xFF0E323D.toInt()),
+        GameItem("DEEPSLATE_BRICKS", "Deepslate Bricks", ItemCategory.BLOCK, 64, BlockType.DEEPSLATE_BRICKS, colorArgb = 0xFF3E3F47.toInt()),
+        GameItem("REINFORCED_DEEPSLATE", "Reinforced Deepslate", ItemCategory.BLOCK, 64, BlockType.REINFORCED_DEEPSLATE, colorArgb = 0xFF2D333B.toInt()),
+        GameItem("SOUL_LANTERN", "Soul Lantern", ItemCategory.BLOCK, 64, BlockType.SOUL_LANTERN, colorArgb = 0xFF00F5D4.toInt()),
+        GameItem("SOUL_SAND", "Soul Sand", ItemCategory.BLOCK, 64, BlockType.SOUL_SAND, colorArgb = 0xFF544033.toInt()),
+        GameItem("SOUL_SOIL", "Soul Soil", ItemCategory.BLOCK, 64, BlockType.SOUL_SOIL, colorArgb = 0xFF4A392E.toInt()),
+        GameItem("WITHER_SKELETON_SKULL", "Wither Skeleton Skull", ItemCategory.BLOCK, 64, BlockType.WITHER_SKELETON_SKULL, colorArgb = 0xFF242126.toInt()),
+        GameItem("END_PORTAL", "End Portal", ItemCategory.SPECIAL, 8, BlockType.END_PORTAL, colorArgb = 0xFF7C3AED.toInt()),
+        GameItem("VOID_CRYSTAL", "Void Crystal", ItemCategory.BLOCK, 64, BlockType.VOID_CRYSTAL, colorArgb = 0xFF38BDF8.toInt()),
+        GameItem("LUMINOUS_FLORA", "Luminous Flora", ItemCategory.BLOCK, 64, BlockType.LUMINOUS_FLORA, colorArgb = 0xFF10B981.toInt()),
+        GameItem("ABYSSAL_SPIRES", "Purpur Basalt", ItemCategory.BLOCK, 64, BlockType.ABYSSAL_SPIRES, colorArgb = 0xFF4C1D95.toInt()),
 
         // Materials & Drops
         GameItem("STICK", "Stick", ItemCategory.MATERIAL, 64, fuelBurnTimeTicks = 100, colorArgb = 0xFF7D5832.toInt()),
@@ -476,7 +506,8 @@ object GameCatalog {
         GameItem("MED_SPRAY", "Insta-Heal Spray", ItemCategory.SPECIAL, 8, foodRestoresHunger = 4, healBonus = 10, colorArgb = 0xFF34D399.toInt()),
         GameItem("EYE_OF_ENDER", "Eye of Ender", ItemCategory.SPECIAL, 64, colorArgb = 0xFF10B981.toInt()),
         GameItem("ENERGY_CORE", "Energy Core", ItemCategory.SPECIAL, 64, colorArgb = 0xFF00E5FF.toInt()),
-        GameItem("FLINT_STEEL", "Flint & Steel", ItemCategory.SPECIAL, 1, colorArgb = 0xFFFF9100.toInt())
+        GameItem("FLINT_STEEL", "Flint & Steel", ItemCategory.SPECIAL, 1, colorArgb = 0xFFFF9100.toInt()),
+        GameItem("NETHER_STAR", "Nether Star", ItemCategory.SPECIAL, 64, colorArgb = 0xFFE0FFFF.toInt())
     )
 
     fun getItem(id: String): GameItem? = items.firstOrNull { it.id == id }
@@ -576,7 +607,13 @@ object GameCatalog {
         CraftingRecipe("recipe_plasma_cell", "PLASMA_CELL", 12, mapOf("REDSTONE" to 2, "COAL" to 1), ItemCategory.SPECIAL, false, 2, listOf("RC"), mapOf('R' to "REDSTONE", 'C' to "COAL")),
         CraftingRecipe("recipe_ion_cell", "ION_CELL", 10, mapOf("COPPER_INGOT" to 1, "REDSTONE" to 2), ItemCategory.SPECIAL, false, 2, listOf("CR"), mapOf('C' to "COPPER_INGOT", 'R' to "REDSTONE")),
         CraftingRecipe("recipe_star_charge", "STAR_CHARGE", 6, mapOf("DIAMOND" to 1, "REDSTONE" to 2), ItemCategory.SPECIAL, false, 2, listOf("DR"), mapOf('D' to "DIAMOND", 'R' to "REDSTONE")),
-        CraftingRecipe("recipe_med_spray", "MED_SPRAY", 2, mapOf("APPLE" to 2, "IRON_INGOT" to 1), ItemCategory.SPECIAL, false, 2, listOf("AA", "I "), mapOf('A' to "APPLE", 'I' to "IRON_INGOT"))
+        CraftingRecipe("recipe_med_spray", "MED_SPRAY", 2, mapOf("APPLE" to 2, "IRON_INGOT" to 1), ItemCategory.SPECIAL, false, 2, listOf("AA", "I "), mapOf('A' to "APPLE", 'I' to "IRON_INGOT")),
+        CraftingRecipe("recipe_deepslate_bricks", "DEEPSLATE_BRICKS", 4, mapOf("DEEPSLATE" to 4), ItemCategory.BLOCK, false, 2, listOf("DD", "DD"), mapOf('D' to "DEEPSLATE")),
+        CraftingRecipe("recipe_soul_lantern", "SOUL_LANTERN", 1, mapOf("IRON_INGOT" to 2, "TORCH" to 1, "SOUL_SAND" to 1), ItemCategory.BLOCK, true, 3, listOf(" I ", "ITI", " S "), mapOf('I' to "IRON_INGOT", 'T' to "TORCH", 'S' to "SOUL_SAND")),
+        CraftingRecipe("recipe_soul_soil", "SOUL_SOIL", 2, mapOf("SOUL_SAND" to 1, "DIRT" to 1), ItemCategory.BLOCK, false, 2, listOf("SD"), mapOf('S' to "SOUL_SAND", 'D' to "DIRT")),
+        CraftingRecipe("recipe_soul_sand", "SOUL_SAND", 2, mapOf("SAND" to 1, "NETHERRACK" to 1), ItemCategory.BLOCK, false, 2, listOf("SN"), mapOf('S' to "SAND", 'N' to "NETHERRACK")),
+        CraftingRecipe("recipe_wither_skull", "WITHER_SKELETON_SKULL", 1, mapOf("COAL" to 4, "OBSIDIAN" to 4, "SOUL_SAND" to 1), ItemCategory.BLOCK, true, 3, listOf("OCO", "CSC", "OCO"), mapOf('O' to "OBSIDIAN", 'C' to "COAL", 'S' to "SOUL_SAND")),
+        CraftingRecipe("recipe_end_portal", "END_PORTAL", 1, mapOf("OBSIDIAN" to 6, "EYE_OF_ENDER" to 2, "SOLAR_CORE" to 1), ItemCategory.SPECIAL, true, 3, listOf("OSO", "EOE", "OOO"), mapOf('O' to "OBSIDIAN", 'S' to "SOLAR_CORE", 'E' to "EYE_OF_ENDER"))
     )
 
     val planets: List<PlanetDef> = listOf(
@@ -942,36 +979,36 @@ object GameCatalog {
         PlanetDef(
             id = "end",
             name = "The End",
-            subtitle = "Obsidian Void Sanctuary",
-            description = "Floating End Stone islands patrolled by Shulk Stalkers and the 1025-strong Ender Pokémon Team.",
+            subtitle = "Cosmic Beast Void",
+            description = "Floating End Stone plateaus, Void Crystal sanctuaries, and Luminous Flora groves patrolled by Lumifox, Voidling, Magmox, Crysthorn, Florabeast, and Void Titan.",
             orderIndex = 10,
             skyTopColor = 0xFF10002B.toInt(),
             skyHorizonColor = 0xFF240046.toInt(),
             fogColor = 0xFF1A0033.toInt(),
-            fogDensity = 0.020f,
+            fogDensity = 0.018f,
             baseBlock = BlockType.END_STONE,
             fillBlock = BlockType.END_STONE,
             surfaceBlock = BlockType.END_STONE,
             hasOxygen = false,
             gravity = 0.85f,
             hasDayNight = false,
-            enemyHp = 32,
-            enemyDamage = 7,
+            enemyHp = 42,
+            enemyDamage = 8,
             requiredSuitTier = 3,
-            hazardLabel = "Void Pressure • Suit Tier 3 Recommended",
-            unlockKeyItemId = "EYE_OF_ENDER",
+            hazardLabel = "Sun-Activated End Portal Only • Suit Tier 3+",
+            unlockKeyItemId = "END_PORTAL",
             boss = BossDef(
                 id = "boss_end",
-                name = "Ender Pokémon Team",
-                title = "Masters of the Obsidian Spires (#0001–#1025)",
-                maxHp = 400,
-                attackDamage = 10,
-                primaryColor = 0xFF2B2D42.toInt(),
-                accentColor = 0xFF9D4EDD.toInt(),
+                name = "Void Titan",
+                title = "Final Boss of the Obsidian Void",
+                maxHp = 480,
+                attackDamage = 13,
+                primaryColor = 0xFF1B1035.toInt(),
+                accentColor = 0xFF00F5D4.toInt(),
                 scale = 3.2f,
-                abilityName = "Max Void Hyperbeam",
-                rewardXp = 1000L,
-                rewardItems = mapOf("TROPHY_BLOCK" to 1, "ENDER_PEARL" to 8, "DIAMOND" to 12)
+                abilityName = "Abyssal Cataclysm",
+                rewardXp = 1200L,
+                rewardItems = mapOf("TROPHY_BLOCK" to 1, "ENDER_PEARL" to 8, "DIAMOND" to 12, "NETHER_STAR" to 1)
             ),
             themeAccentArgb = 0xFF9D4EDD.toInt()
         ),
@@ -1021,8 +1058,9 @@ object GameCatalog {
         MissionDef("m_acquire_iron", "Acquire Hardware", "Smelt Raw Iron in a Furnace and craft an Iron Pickaxe or Sword.", 150L) { p -> p.countItem("IRON_INGOT") > 0L || p.countItem("tool_iron_pick") > 0L || p.countItem("weapon_iron_sword") > 0L },
         MissionDef("m_diamonds", "Diamonds!", "Mine deep underground (Y < 18) to collect Diamonds.", 250L) { p -> p.countItem("DIAMOND") > 0L || p.countItem("tool_diamond_pick") > 0L },
         MissionDef("m_nether", "We Need to Go Deeper", "Craft the Advanced Exosuit or Energy Core and unlock inner Solar System worlds.", 320L) { p -> "nether" in p.unlockedPlanets },
-        MissionDef("m_end", "The End?", "Craft Eye of Ender and defeat the Ender Pokémon Team!", 600L) { p -> "boss_end" in p.defeatedBosses },
-        MissionDef("m_verity_warden", "Deep Dark Verity", "Summon or hunt and defeat the terrifying Verity Warden!", 350L) { p -> "Verity Silenced" in p.unlockedAchievements },
+        MissionDef("m_end", "The End?", "Activate an End Portal on The Sun and defeat the Void Titan!", 600L) { p -> "boss_end" in p.defeatedBosses },
+        MissionDef("m_verity_warden", "Deep Dark Verity", "Explore the underground Ancient City and defeat the Verity Warden!", 350L) { p -> "Verity Silenced" in p.unlockedAchievements },
+        MissionDef("m_wither_boss", "Withering Heights", "Build the Soul Sand/Soil T-ritual with 3 Wither Skeleton Skulls and defeat The Wither!", 650L) { p -> "Withering Heights" in p.unlockedAchievements || "boss_wither" in p.defeatedBosses },
         MissionDef("m_redstone_engineer", "Redstone Engineer", "Craft or obtain a Lever, Redstone Lamp, Piston, or Dispenser.", 220L) { p -> p.countItem("REDSTONE_LAMP") > 0L || p.countItem("PISTON") > 0L || p.countItem("DISPENSER") > 0L || p.countItem("LEVER_OFF") > 0L },
         MissionDef("m_upgrade_master", "Starforged Upgrades", "Upgrade any Pickaxe, Sword, Armor, Suit, or Furnace in the Upgrade Forge.", 260L) { p -> p.totalUpgradeCount() > 0 },
         MissionDef("m_inferno_king", "Crown of the Sun", "Forge the Cosmic Overlord Suit and defeat the Inferno King!", 1500L) { p -> "boss_sun" in p.defeatedBosses }

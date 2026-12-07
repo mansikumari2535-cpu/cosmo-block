@@ -8,6 +8,7 @@ export type PreviewAnimMode = 'IDLE' | 'WALK' | 'RUN' | 'JUMP' | 'INTERACT';
 interface CharacterPreview3DProps {
   character: CharacterDef;
   animMode?: PreviewAnimMode;
+  customEncoded?: string;
   className?: string;
 }
 
@@ -157,6 +158,7 @@ function buildPartModel(
 export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
   character,
   animMode = 'IDLE',
+  customEncoded = '',
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -165,10 +167,12 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
   const dragRef = useRef<{ active: boolean; lastX: number }>({ active: false, lastX: 0 });
   const characterIdRef = useRef<string>(character.id);
   const animModeRef = useRef<PreviewAnimMode>(animMode);
+  const customEncodedRef = useRef<string>(customEncoded);
   const [fallbackMode, setFallbackMode] = useState(false);
 
   characterIdRef.current = character.id;
   animModeRef.current = animMode;
+  customEncodedRef.current = customEncoded;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -312,7 +316,8 @@ export const CharacterPreview3D: React.FC<CharacterPreview3DProps> = ({
         characterIdRef.current,
         tSec,
         animModeRef.current,
-        yawRef.current
+        yawRef.current,
+        customEncodedRef.current
       );
 
       for (let i = 0; i + 19 < parts.length; i += 20) {

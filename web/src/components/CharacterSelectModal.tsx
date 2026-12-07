@@ -1,12 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Lock, Search, Shield, Sparkles, X, Zap } from 'lucide-react';
+import { Check, Lock, Paintbrush, Search, Shield, Sparkles, X, Zap } from 'lucide-react';
 import { getCharactersCatalog } from '../bridge/sharedBridge';
-import { decodeCsvList, type CharacterDef, type CommanderProfileApi } from '../types/cosmo';
+import {
+  CUSTOM_CHARACTER_ID,
+  decodeCsvList,
+  decodeCustomCharacterConfig,
+  type CharacterDef,
+  type CommanderProfileApi,
+} from '../types/cosmo';
 import { CharacterPreview3D, type PreviewAnimMode } from './CharacterPreview3D';
+import { CustomCharacterEditor } from './CustomCharacterEditor';
 
 interface CharacterSelectModalProps {
   profile: CommanderProfileApi;
   onSelectCharacter: (characterId: string) => void;
+  onSaveCustomCharacter: (encoded: string, selectNow: boolean) => void;
   onClose: () => void;
 }
 
@@ -76,6 +84,7 @@ function isUnlocked(ch: CharacterDef, profile: CommanderProfileApi, unlockedList
 export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
   profile,
   onSelectCharacter,
+  onSaveCustomCharacter,
   onClose,
 }) => {
   const characters = useMemo(() => getCharactersCatalog(), []);
@@ -84,16 +93,52 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
     [profile.unlockedCharactersCsv]
   );
 
+  const customCfg = useMemo(
+    () => decodeCustomCharacterConfig(profile.customCharacterEncoded),
+    [profile.customCharacterEncoded]
+  );
+
+  const customCharacterDef = useMemo<CharacterDef>(
+    () => ({
+      id: CUSTOM_CHARACTER_ID,
+      number: 21,
+      name: customCfg.name || 'My Hero',
+      title: 'Custom Explorer',
+      description: 'Your personalized 3D cosmic explorer saved to your account.',
+      category: 'EXPLORERS',
+      categoryLabel: 'Custom Hero',
+      rarity: 'EPIC',
+      rarityLabel: 'Custom',
+      unlockedByDefault: true,
+      unlockSummary: 'Available anytime',
+      passivePerkTitle: 'Adaptive Spirit',
+      passivePerkSummary: '+2 Max HP, +2 Max Oxygen, +10% XP gain.',
+      activeAbilityTitle: 'Starlight Surge',
+      activeAbilitySummary: 'Boosts speed & mines cosmic ore for 6s.',
+      abilityCooldownSec: 12,
+      hasActiveAbility: true,
+      primaryHex: customCfg.shirtHex,
+      secondaryHex: customCfg.pantsHex,
+      accentHex: customCfg.accentHex,
+      visorHex: customCfg.eyeHex,
+      skinHex: customCfg.skinHex,
+      hairHex: customCfg.hairHex,
+      accessory: customCfg.accessory,
+    }),
+    [customCfg]
+  );
+
   const initialId = profile.selectedCharacterId || characters[0]?.id || 'alex_nova';
   const [inspectedId, setInspectedId] = useState<string>(initialId);
   const [category, setCategory] = useState<CategoryFilter>('ALL');
   const [query, setQuery] = useState('');
   const [animMode, setAnimMode] = useState<PreviewAnimMode>('IDLE');
+  const [showCustomEditor, setShowCustomEditor] = useState(false);
 
-  const inspectedChar = useMemo(
-    () => characters.find((c) => c.id === inspectedId) || characters[0],
-    [characters, inspectedId]
-  );
+  const inspectedChar = useMemo(() => {
+    if (inspectedId === CUSTOM_CHARACTER_ID) return customCharacterDef;
+    return characters.find((c) => c.id === inspectedId) || characters[0];
+  }, [characters, customCharacterDef, inspectedId]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -114,7 +159,12 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
     [characters, profile, unlockedList]
   );
 
-  const inspectedUnlocked = inspectedChar ? isUnlocked(inspectedChar, profile, unlockedList) : false;
+  const inspectedIsCustom = inspectedChar?.id === CUSTOM_CHARACTER_ID;
+  const inspectedUnlocked = inspectedIsCustom
+    ? true
+    : inspectedChar
+    ? isUnlocked(inspectedChar, profile, unlockedList)
+    : false;
   const isCurrentActive = inspectedChar?.id === (profile.selectedCharacterId || 'alex_nova');
 
   return (
@@ -129,10 +179,10 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
         <div className="flex items-center justify-between border-b border-[#24325C] bg-[#0F1733] px-4 py-3">
           <div>
             <h2 className="text-base font-extrabold tracking-wide text-cyan-400 sm:text-lg">
-              COSMO BLOCK CHARACTERS ({unlockedCount} / {characters.length} UNLOCKED)
+              COSMO BLOCK CHARACTERS ({unlockedCount} / {characters.length} + CUSTOM)
             </h2>
             <p className="text-[11px] text-slate-400">
-              20 original voxel heroes with custom 3D models, first-person hands & combat abilities
+              20 original voxel heroes plus Create Your Own 3D Character saved to your account
             </p>
           </div>
           <button
@@ -152,7 +202,8 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] font-bold tracking-wider text-cyan-300">
-                    #{inspectedChar.number} • {inspectedChar.categoryLabel.toUpperCase()}
+                    {inspectedIsCustom ? 'CUSTOM AVATAR' : `#${inspectedChar.number}`} •{' '}
+                    {inspectedChar.categoryLabel.toUpperCase()}
                   </span>
                   <h3 className="text-lg font-black text-white">
                     {inspectedChar.name}{' '}
@@ -174,6 +225,7 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
               <CharacterPreview3D
                 character={inspectedChar}
                 animMode={animMode}
+                customEncoded={inspectedIsCustom ? profile.customCharacterEncoded || '' : ''}
                 className="h-56 w-full sm:h-64"
               />
 
@@ -226,35 +278,100 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
                   </span>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectCharacter(inspectedChar.id);
-                    onClose();
-                  }}
-                  data-testid={`select_character_${inspectedChar.id}`}
-                  className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl font-extrabold tracking-wide transition ${
-                    isCurrentActive
-                      ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                      : 'bg-cyan-400 text-[#050816] hover:bg-cyan-300'
-                  }`}
-                >
-                  {isCurrentActive ? (
-                    <>
-                      <Check className="h-5 w-5" /> CURRENTLY EQUIPPED
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-5 w-5" /> SELECT {inspectedChar.name.toUpperCase()}
-                    </>
+                <div className="flex flex-wrap gap-2">
+                  {inspectedIsCustom && (
+                    <button
+                      type="button"
+                      data-testid="edit_custom_character_button"
+                      onClick={() => setShowCustomEditor(true)}
+                      className="flex h-12 items-center justify-center gap-1.5 rounded-xl border border-violet-400/70 bg-violet-500/20 px-4 text-xs font-extrabold text-violet-200 hover:bg-violet-500/30"
+                    >
+                      <Paintbrush className="h-4 w-4" /> Edit Character
+                    </button>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectCharacter(inspectedChar.id);
+                      onClose();
+                    }}
+                    data-testid={`select_character_${inspectedChar.id}`}
+                    className={`flex h-12 flex-1 items-center justify-center gap-2 rounded-xl font-extrabold tracking-wide transition ${
+                      isCurrentActive
+                        ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                        : 'bg-cyan-400 text-[#050816] hover:bg-cyan-300'
+                    }`}
+                  >
+                    {isCurrentActive ? (
+                      <>
+                        <Check className="h-5 w-5" /> CURRENTLY EQUIPPED
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-5 w-5" /> SELECT {inspectedChar.name.toUpperCase()}
+                      </>
+                    )}
+                  </button>
+                </div>
               )}
             </div>
           )}
 
           {/* Right Roster Grid */}
           <div className="flex flex-col gap-3 lg:col-span-7">
+            {/* Create Your Own Character Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-violet-400/55 bg-gradient-to-r from-[#181A3D] to-[#111A36] p-3">
+              <div
+                onClick={() => setInspectedId(CUSTOM_CHARACTER_ID)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') setInspectedId(CUSTOM_CHARACTER_ID);
+                }}
+                data-testid="character_card_custom_player"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
+              >
+                <div
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 text-xs font-black text-white shadow"
+                  style={{
+                    background: `linear-gradient(135deg, ${customCfg.shirtHex}, ${customCfg.pantsHex})`,
+                    borderColor: customCfg.accentHex,
+                  }}
+                >
+                  <Paintbrush className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-xs font-extrabold text-white">
+                      {profile.customCharacterEncoded ? `${customCfg.name} (Custom)` : 'Create Your Own Character'}
+                    </p>
+                    {profile.selectedCharacterId === CUSTOM_CHARACTER_ID && (
+                      <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                        ACTIVE
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[11px] text-slate-300">
+                    Customize skin, hair, eyes, clothing & accessories with live 3D preview
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="create_own_character_button"
+                  onClick={() => {
+                    setInspectedId(CUSTOM_CHARACTER_ID);
+                    setShowCustomEditor(true);
+                  }}
+                  className="flex h-10 items-center gap-1.5 rounded-xl bg-violet-500 px-3.5 text-xs font-extrabold text-white hover:bg-violet-400"
+                >
+                  <Paintbrush className="h-3.5 w-3.5" />
+                  {profile.customCharacterEncoded ? 'Edit Character' : 'Create Character'}
+                </button>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[200px] flex-1">
                 <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-cyan-400" />
@@ -336,6 +453,17 @@ export const CharacterSelectModal: React.FC<CharacterSelectModalProps> = ({
           </div>
         </div>
       </div>
+
+      {showCustomEditor && (
+        <CustomCharacterEditor
+          initialEncoded={profile.customCharacterEncoded}
+          onSave={(encoded, selectNow) => {
+            onSaveCustomCharacter(encoded, selectNow);
+            setInspectedId(CUSTOM_CHARACTER_ID);
+          }}
+          onClose={() => setShowCustomEditor(false)}
+        />
+      )}
     </div>
   );
 };

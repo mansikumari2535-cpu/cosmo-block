@@ -6,11 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.audio.CosmoAudioEngine
 import com.example.data.ArmorSlot
 import com.example.data.BlockType
+import com.example.data.CUSTOM_CHARACTER_ID
 import com.example.data.CharacterAbilityType
 import com.example.data.CharacterCatalog
 import com.example.data.CommanderProfile
 import com.example.data.CosmoRepository
 import com.example.data.CraftingRecipe
+import com.example.data.CustomCharacterConfig
 import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.InventorySlot
@@ -20,6 +22,7 @@ import com.example.data.ToolType
 import com.example.data.UpgradeTrack
 import com.example.engine.GameSimulation
 import com.example.engine.HudSnapshot
+import com.example.engine.MobKind
 import com.example.engine.PlanetWorld
 import com.example.engine.SimulationCallbacks
 import kotlinx.coroutines.Dispatchers
@@ -231,14 +234,34 @@ class CosmoViewModel(
                 }
             }
 
-            override fun onPokemonDefeated(dexNumber: Int) {
+            override fun onWitherBossDefeated() {
                 viewModelScope.launch {
                     val current = _profile.value
-                    if ("Ender Poké-Team Hunter" !in current.unlockedAchievements) {
-                        val updatedAchievements = current.unlockedAchievements + "Ender Poké-Team Hunter"
-                        _profile.value = current.copy(unlockedAchievements = updatedAchievements)
-                        profileDirty = true
+                    val updatedAchievements = (current.unlockedAchievements + "Withering Heights").distinct()
+                    val next = awardXpAndCheckMissions(
+                        current.copy(unlockedAchievements = updatedAchievements),
+                        0L
+                    )
+                    _profile.value = next
+                    profileDirty = true
+                    showToast("The Wither defeated! Claimed the Nether Star!")
+                    saveProfileNow()
+                }
+            }
+
+            override fun onActivateEndPortal() {
+                viewModelScope.launch {
+                    val curPlanet = simulation.world.planet.id
+                    if (!GameSimulation.isEndPortalPlanetAllowed(curPlanet)) {
+                        showToast("End Portal only activates on The Sun!")
+                        return@launch
                     }
+                    val current = _profile.value
+                    val nextUnlocked = (current.unlockedPlanets + "end").distinct()
+                    _profile.value = current.copy(unlockedPlanets = nextUnlocked)
+                    profileDirty = true
+                    showToast("Sun End Portal ignited! Entering The End...")
+                    travelToPlanet("end")
                 }
             }
 
@@ -510,6 +533,7 @@ class CosmoViewModel(
             thirdPersonCamera = prev.thirdPersonCamera,
             selectedCharacterId = prev.selectedCharacterId,
             unlockedCharacters = (CharacterCatalog.STARTER_IDS + prev.unlockedCharacters).distinct(),
+            customCharacterEncoded = prev.customCharacterEncoded,
             graphicsQuality = prev.graphicsQuality,
             musicVolume = prev.musicVolume,
             sfxVolume = prev.sfxVolume,
@@ -554,10 +578,11 @@ class CosmoViewModel(
 
     fun selectCharacter(characterId: String) {
         val current = _profile.value
-        val ch = CharacterCatalog.getById(characterId)
+        val customCfg = current.customCharacterConfig()
+        val ch = CharacterCatalog.getById(characterId, customCfg)
         val isCreative = current.gameMode == GameMode.CREATIVE.name
         val unlockedSet = (current.unlockedCharacters + CharacterCatalog.STARTER_IDS).toSet()
-        if (!isCreative && !ch.starterUnlocked && ch.id !in unlockedSet) {
+        if (!isCreative && ch.id != CUSTOM_CHARACTER_ID && !ch.starterUnlocked && ch.id !in unlockedSet) {
             val prog = ch.progressProvider(current)
             showToast("Locked: ${prog.requirementLabel} (${prog.current}/${prog.target})")
             return
@@ -580,6 +605,30 @@ class CosmoViewModel(
         applyProfileToSimulation(updated)
         audio.playCraft()
         showToast("Selected ${ch.name} — ${ch.title}!")
+        profileDirty = true
+        saveProfileNow()
+    }
+
+    fun saveCustomCharacter(config: CustomCharacterConfig, selectNow: Boolean) {
+        val canonical = config.encode()
+        val current = _profile.value
+        val nextUnlocked = (current.unlockedCharacters + CUSTOM_CHARACTER_ID).distinct()
+        val nextSel = if (selectNow) CUSTOM_CHARACTER_ID else current.selectedCharacterId
+        val draft = current.copy(
+            selectedCharacterId = nextSel,
+            unlockedCharacters = nextUnlocked,
+            customCharacterEncoded = canonical
+        )
+        val newMaxHp = draft.effectiveMaxHealth()
+        val updated = draft.copy(
+            maxHealth = newMaxHp,
+            health = draft.health.coerceIn(1L, newMaxHp)
+        )
+        _profile.value = updated
+        applyProfileToSimulation(updated)
+        audio.playCraft()
+        val cleanName = CustomCharacterConfig.decode(canonical).name
+        showToast(if (selectNow) "Saved & Equipped $cleanName!" else "Saved Custom Character: $cleanName")
         profileDirty = true
         saveProfileNow()
     }
@@ -929,7 +978,7 @@ class CosmoViewModel(
         val unlocked = p.unlockedPlanets.toMutableSet()
         when (recipe.unlockPlanetUnlockId) {
             "nether_moon" -> unlocked.addAll(listOf("nether", "moon", "mercury", "venus", "mars"))
-            "end_outer" -> unlocked.addAll(listOf("jupiter", "saturn", "uranus", "neptune", "end"))
+            "end_outer" -> unlocked.addAll(listOf("jupiter", "saturn", "uranus", "neptune"))
             "sun" -> unlocked.add("sun")
         }
 
@@ -1311,6 +1360,11 @@ class CosmoViewModel(
         val p = _profile.value
         val target = GameCatalog.getPlanet(planetId)
         val isCreative = p.gameMode == GameMode.CREATIVE.name
+        val curPlanetId = simulation.world.planet.id
+        if (planetId == "end" && curPlanetId != "sun" && curPlanetId != "end") {
+            showToast("End Portal only activates on The Sun! Warp to The Sun first.")
+            return
+        }
         if (!isCreative && planetId !in p.unlockedPlanets) {
             showToast("Locked! Craft ${GameCatalog.getItem(target.unlockKeyItemId ?: "")?.name ?: "Portal Key"} first.")
             return
@@ -1347,8 +1401,8 @@ class CosmoViewModel(
         simulation.summonVerityWarden()
     }
 
-    fun summonEnderPokemon(dexNumber: Int) {
-        simulation.summonEnderPokemonMember(dexNumber)
+    fun summonCosmicBeast(kind: MobKind) {
+        simulation.summonCosmicBeast(kind)
     }
 
     fun toggleCameraMode() {
@@ -1499,7 +1553,11 @@ class CosmoViewModel(
         }
         val bosses = p.defeatedBosses.toMutableSet()
         if (isBoss) {
-            bosses.add(simulation.world.planet.boss.id)
+            if ("NETHER_STAR" in loot) {
+                bosses.add("boss_wither")
+            } else {
+                bosses.add(simulation.world.planet.boss.id)
+            }
         }
         p = awardXpAndCheckMissions(p.copy(defeatedBosses = bosses.toList()), xpReward)
         _profile.value = p
@@ -1555,6 +1613,7 @@ class CosmoViewModel(
 
     private fun applyProfileToSimulation(p: CommanderProfile) {
         simulation.profile = p
+        simulation.selectedCharacterId = p.selectedCharacterId
         val suit = GameCatalog.getItem(p.equippedSuitId)
         val maxHp = p.effectiveMaxHealth().toInt().coerceIn(20, 48)
         simulation.gameMode = if (p.gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL

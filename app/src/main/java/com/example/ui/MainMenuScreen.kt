@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CharacterCatalog
 import com.example.data.CommanderProfile
+import com.example.data.CustomCharacterConfig
 import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.SavedWorldSummary
@@ -97,6 +98,7 @@ fun MainMenuScreen(
     onCreateWorld: (name: String, mode: GameMode, optionalSeed: String?, planetId: String, launchImmediately: Boolean) -> Unit,
     onDeleteWorld: (String) -> Unit,
     onSelectCharacter: (String) -> Unit,
+    onSaveCustomCharacter: (CustomCharacterConfig, Boolean) -> Unit,
     onSaveSettings: (String, Float, Float, Float, Boolean, Boolean) -> Unit,
     onLogout: () -> Unit
 ) {
@@ -441,7 +443,8 @@ fun MainMenuScreen(
             isCreativeOverride = (selectedMode == GameMode.CREATIVE),
             onSelectPlanet = { planetId ->
                 showSolarMapModal = false
-                if (selectedMode == GameMode.CREATIVE || planetId in profile.unlockedPlanets) {
+                val endAllowed = planetId != "end" || profile.activePlanetId in setOf("sun", "end")
+                if (endAllowed && (selectedMode == GameMode.CREATIVE || planetId in profile.unlockedPlanets)) {
                     onPlayWorld(selectedWorld.worldId, selectedMode, planetId)
                 }
             },
@@ -454,6 +457,7 @@ fun MainMenuScreen(
             profile = profile,
             isCreativeOverride = (selectedMode == GameMode.CREATIVE),
             onSelectCharacter = onSelectCharacter,
+            onSaveCustomCharacter = onSaveCustomCharacter,
             onDismiss = { showCharacterModal = false }
         )
     }
@@ -893,10 +897,10 @@ private fun AboutTabBody(profile: CommanderProfile) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text("Features", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("• ${CharacterCatalog.characters.size} unique playable 3D voxel characters with distinct models & perks", color = MtTextMuted, fontSize = 12.sp)
+            Text("• ${CharacterCatalog.characters.size} playable 3D heroes plus Create Your Own Character editor with live 3D preview", color = MtTextMuted, fontSize = 12.sp)
             Text("• Independent planetary terrain generation, ores, biomes & boss encounters", color = MtTextMuted, fontSize = 12.sp)
             Text("• Crafting tables, blast furnaces, chests, Upgrade Forge & Redstone automation", color = MtTextMuted, fontSize = 12.sp)
-            Text("• Energy blasters, throwable bottles & stones, Verity Warden & 1,025 Ender Poké-Team", color = MtTextMuted, fontSize = 12.sp)
+            Text("• Energy blasters, throwable bottles & stones, Verity Warden, The Wither & 6 Cosmic Beasts (Void Titan)", color = MtTextMuted, fontSize = 12.sp)
         }
         Text(
             text = "Signed in: ${profile.commanderName} • Level ${profile.level}",

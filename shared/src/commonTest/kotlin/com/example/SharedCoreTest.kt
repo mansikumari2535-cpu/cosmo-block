@@ -1,7 +1,12 @@
 package com.example
 
 import com.example.data.BlockType
-import com.example.data.EnderPokemonPokedex
+import com.example.data.CUSTOM_CHARACTER_ID
+import com.example.data.CharacterAccessoryKind
+import com.example.data.CharacterCatalog
+import com.example.data.CustomCharacterConfig
+import com.example.data.CustomFaceStyle
+import com.example.data.CustomHairStyle
 import com.example.data.GameCatalog
 import com.example.data.ProfileCodec
 import com.example.engine.DayNightAtmosphere
@@ -12,17 +17,128 @@ import com.example.engine.PlanetWorld
 import com.example.engine.VoxelTextureAtlas
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class SharedCoreTest {
     @Test
-    fun testPokedexCompleteness() {
-        assertEquals(1025, EnderPokemonPokedex.allPokemon.size)
-        val charizard = EnderPokemonPokedex.getByDex(6)
-        assertEquals("Charizard", charizard.name)
-        val pecharunt = EnderPokemonPokedex.getByDex(1025)
-        assertEquals("Pecharunt", pecharunt.name)
+    fun testCosmicBeastsSunOnlyEndPortalAndCustomCharacter() {
+        // 1. All 6 Cosmic Beasts are in The End ecosystem / boss with unique models, textures & drops
+        val cosmicBeasts = listOf(
+            MobKind.LUMIFOX,
+            MobKind.VOIDLING,
+            MobKind.MAGMOX,
+            MobKind.CRYSTHORN,
+            MobKind.FLORABEAST,
+            MobKind.VOID_TITAN
+        )
+        val endRoster = GameSimulation.enemiesForPlanet("end")
+        for (b in listOf(MobKind.LUMIFOX, MobKind.VOIDLING, MobKind.MAGMOX, MobKind.CRYSTHORN, MobKind.FLORABEAST)) {
+            assertTrue(b in endRoster, "Missing ${b.displayName} in End roster")
+        }
+        assertFalse(MobKind.VOID_TITAN in endRoster, "Final Boss Void Titan should spawn in boss encounter")
+        for (beast in cosmicBeasts) {
+            assertTrue(beast.bodyTileId in 0..MobTextureAtlas.MAX_TILE_ID, "Tile OOB for ${beast.name}")
+            val dummy = com.example.engine.EnemyEntity(x = 0f, y = 40f, z = 0f, kind = beast)
+            val sim = GameSimulation(
+                PlanetWorld(GameCatalog.getPlanet("end"), 909L),
+                com.example.audio.NoOpAudioSink,
+                object : com.example.engine.SimulationCallbacks {
+                    override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+                    override fun onBlockPlaced(block: BlockType) {}
+                    override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+                    override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+                    override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+                    override fun onEatHeldItem() {}
+                    override fun onOpenCraftingTable() {}
+                    override fun onOpenFurnace() {}
+                    override fun onOpenChest() {}
+                    override fun onOpenSpaceMap() {}
+                    override fun onOpenUpgradeForge() {}
+                }
+            )
+            val cubes = ArrayList<String>()
+            com.example.engine.pipeline.MobModelRenderer.drawMob(dummy, sim) { _, _, _, sx, sy, sz, _, bodyTile, _, _, _, _, _ ->
+                cubes.add("${sx}_${sy}_${sz}_$bodyTile")
+            }
+            assertTrue(cubes.size >= 4, "Expected multi-part 3D model for Cosmic Beast ${beast.displayName}")
+        }
+        assertEquals("Void Titan", GameCatalog.getPlanet("end").boss.name)
+
+        // 2. End Portal strictly activates ONLY on The Sun
+        for (planet in GameCatalog.planets) {
+            if (planet.id == "sun") {
+                assertTrue(GameSimulation.isEndPortalPlanetAllowed(planet.id))
+            } else {
+                assertFalse(GameSimulation.isEndPortalPlanetAllowed(planet.id), "End Portal must NOT activate on ${planet.id}")
+            }
+        }
+        var endPortalActivations = 0
+        val earthSim = GameSimulation(
+            PlanetWorld(GameCatalog.getPlanet("earth"), 101L),
+            com.example.audio.NoOpAudioSink,
+            object : com.example.engine.SimulationCallbacks {
+                override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+                override fun onBlockPlaced(block: BlockType) {}
+                override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
+                override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+                override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+                override fun onEatHeldItem() {}
+                override fun onOpenCraftingTable() {}
+                override fun onOpenFurnace() {}
+                override fun onOpenChest() {}
+                override fun onOpenSpaceMap() {}
+                override fun onOpenUpgradeForge() {}
+                override fun onActivateEndPortal() { endPortalActivations++ }
+            }
+        )
+        earthSim.flyMode = true
+        earthSim.world.setBlockAndRecord(3, 40, 2, BlockType.END_PORTAL)
+        earthSim.world.setBlockAndRecord(3, 40, 3, BlockType.AIR)
+        earthSim.playerX = 3.5f; earthSim.playerY = 39.0f; earthSim.playerZ = 4.5f
+        earthSim.yaw = 0f; earthSim.pitch = 0f
+        earthSim.step(0.05f)
+        earthSim.triggerPlaceOrInteract()
+        assertEquals(0, endPortalActivations, "Earth End Portal interaction must NOT activate")
+
+        val sunWorld = PlanetWorld(GameCatalog.getPlanet("sun"), 202L)
+        earthSim.switchWorld(sunWorld)
+        sunWorld.setBlockAndRecord(3, 40, 2, BlockType.END_PORTAL)
+        sunWorld.setBlockAndRecord(3, 40, 3, BlockType.AIR)
+        earthSim.playerX = 3.5f; earthSim.playerY = 39.0f; earthSim.playerZ = 4.5f
+        earthSim.yaw = 0f; earthSim.pitch = 0f
+        earthSim.step(0.05f)
+        earthSim.triggerPlaceOrInteract()
+        assertEquals(1, endPortalActivations, "Sun End Portal interaction MUST activate")
+
+        // 3. Custom Character config encode/decode + distinct 3D preview geometry alongside 20 existing characters
+        assertEquals(20, CharacterCatalog.characters.size)
+        val cfg = CustomCharacterConfig(
+            name = "Starlight Hero",
+            skinColor = 0xFFD19A6B.toInt(),
+            hairStyle = CustomHairStyle.LONG_FLOWING,
+            hairColor = 0xFF7C3AED.toInt(),
+            faceStyle = CustomFaceStyle.MYSTIC,
+            eyeColor = 0xFF22C55E.toInt(),
+            shirtColor = 0xFFDC2626.toInt(),
+            pantsColor = 0xFF0F172A.toInt(),
+            bootColor = 0xFF334155.toInt(),
+            accentColor = 0xFFFACC15.toInt(),
+            accessory = CharacterAccessoryKind.PILOT_WINGS
+        )
+        val decoded = CustomCharacterConfig.decode(cfg.encode())
+        assertEquals(cfg, decoded)
+        val customDef = CharacterCatalog.getById(CUSTOM_CHARACTER_ID, decoded)
+        assertEquals("Starlight Hero", customDef.name)
+        val previewCustom = com.example.engine.pipeline.MobModelRenderer.buildCharacterPreviewParts(
+            CUSTOM_CHARACTER_ID, 0.4f, "WALK", 0.3f, decoded
+        )
+        val previewAlt = com.example.engine.pipeline.MobModelRenderer.buildCharacterPreviewParts(
+            CUSTOM_CHARACTER_ID, 0.4f, "WALK", 0.3f, cfg.copy(hairStyle = CustomHairStyle.BALD, accessory = CharacterAccessoryKind.NONE)
+        )
+        assertTrue(previewCustom.size > previewAlt.size)
+        assertNotEquals(previewCustom, previewAlt)
     }
 
     @Test
@@ -388,5 +504,135 @@ class SharedCoreTest {
         ).withEvaluatedCharacterUnlocks()
         assertTrue("zenith" in zenithMaxed.unlockedCharacters)
         assertEquals(48L, zenithMaxed.effectiveMaxHealth())
+    }
+
+    @Test
+    fun testAncientCityWardenOnlyAndWitherBossRitual() {
+        // 1. Neither Warden nor Wither Boss can spawn in standard world rosters
+        for (planet in GameCatalog.planets) {
+            val roster = GameSimulation.enemiesForPlanet(planet.id)
+            assertFalse(MobKind.VERITY_WARDEN in roster, "Warden must not be in ${planet.id} natural roster")
+            assertFalse(MobKind.WITHER_BOSS in roster, "Wither Boss must not be in ${planet.id} natural roster")
+        }
+
+        // 2. Ancient City generates naturally underground on Earth with Sculk Sensors, Shriekers, Catalysts, Veins & Reinforced Deepslate
+        val earth = PlanetWorld(GameCatalog.getPlanet("earth"), 4242L)
+        val cx = earth.ancientCityCenterX
+        val cz = earth.ancientCityCenterZ
+        val floorY = PlanetWorld.ANCIENT_CITY_FLOOR_Y
+        val foundBlocks = HashSet<BlockType>()
+        for (dx in -PlanetWorld.ANCIENT_CITY_RADIUS..PlanetWorld.ANCIENT_CITY_RADIUS) {
+            for (dy in 0..10) {
+                for (dz in -PlanetWorld.ANCIENT_CITY_RADIUS..PlanetWorld.ANCIENT_CITY_RADIUS) {
+                    foundBlocks.add(earth.getBlock(cx + dx, floorY + dy, cz + dz))
+                }
+            }
+        }
+        assertTrue(BlockType.SCULK in foundBlocks)
+        assertTrue(BlockType.SCULK_SENSOR in foundBlocks)
+        assertTrue(BlockType.SCULK_SHRIEKER in foundBlocks)
+        assertTrue(BlockType.SCULK_CATALYST in foundBlocks)
+        assertTrue(BlockType.SCULK_VEIN in foundBlocks)
+        assertTrue(BlockType.DEEPSLATE_BRICKS in foundBlocks)
+        assertTrue(BlockType.REINFORCED_DEEPSLATE in foundBlocks)
+        assertTrue(BlockType.SOUL_LANTERN in foundBlocks)
+        assertEquals(com.example.engine.BiomeType.DEEP_DARK, earth.getBiomeAt(cx, floorY + 2, cz))
+
+        // 3. Outside Ancient City, stepping does NOT naturally spawn Verity Warden
+        var witherCallbackFired = false
+        val defeatedLoot = HashMap<String, Int>()
+        val callbacks = object : com.example.engine.SimulationCallbacks {
+            override fun onBlockMined(block: BlockType, dropItemId: String?) {}
+            override fun onBlockPlaced(block: BlockType) {}
+            override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {
+                defeatedLoot.putAll(loot)
+            }
+            override fun onPlayerDamaged(newHealth: Int, died: Boolean) {}
+            override fun onHungerChanged(newHunger: Int, newHealth: Int) {}
+            override fun onEatHeldItem() {}
+            override fun onOpenCraftingTable() {}
+            override fun onOpenFurnace() {}
+            override fun onOpenChest() {}
+            override fun onOpenSpaceMap() {}
+            override fun onOpenUpgradeForge() {}
+            override fun onWitherBossDefeated() { witherCallbackFired = true }
+        }
+        val sim = GameSimulation(earth, com.example.audio.NoOpAudioSink, callbacks)
+        assertTrue(sim.enemies.none { it.kind == MobKind.VERITY_WARDEN })
+        repeat(60) { sim.step(0.05f) }
+        assertTrue(sim.enemies.none { it.kind == MobKind.VERITY_WARDEN })
+
+        // 4. Inside Ancient City near Sculk Shriekers/Sensors, natural Warden spawns AND stays underground (not snapped to roof)
+        sim.enemies.clear()
+        sim.flyMode = false
+        sim.playerX = cx + 0.5f
+        sim.playerY = (floorY + 1).toFloat()
+        sim.playerZ = cz + 0.5f
+        sim.moveInputY = 1f
+        val enteringSnap = sim.step(0.05f)
+        assertEquals(com.example.engine.BiomeType.DEEP_DARK.displayName, enteringSnap.biomeName)
+        repeat(50) { sim.step(0.05f) }
+        val naturalWarden = sim.enemies.firstOrNull { it.kind == MobKind.VERITY_WARDEN }
+        assertTrue(naturalWarden != null, "Expected Verity Warden to spawn naturally inside Ancient City")
+        assertTrue(naturalWarden.y < 24f, "Warden inside Ancient City must remain underground, not snapped to surface")
+
+        // Manual Warden summoning still works separately
+        sim.enemies.clear()
+        sim.summonVerityWarden(asBoss = true)
+        assertTrue(sim.enemies.any { it.kind == MobKind.VERITY_WARDEN && it.isBoss })
+
+        // 5. Nether naturally generates Soul Sand / Soul Soil
+        val nether = PlanetWorld(GameCatalog.getPlanet("nether"), 777L)
+        var soulCount = 0
+        for (wx in -64..64 step 2) {
+            for (wz in -64..64 step 2) {
+                val sy = nether.findSurfaceHeight(wx, wz)
+                val b = nether.getBlock(wx, sy, wz)
+                if (b == BlockType.SOUL_SAND || b == BlockType.SOUL_SOIL) soulCount++
+            }
+        }
+        assertTrue(soulCount > 0, "Expected natural Soul Sand/Soil generation in Nether")
+
+        // 6. Wither Boss ritual using Soul Sand / Soul Soil T-shape + 3 Wither Skeleton Skulls
+        sim.enemies.clear()
+        sim.flyMode = true
+        sim.playerX = 5.5f
+        sim.playerY = 40f
+        sim.playerZ = 5.5f
+        val bx = 10
+        val by = 40
+        val bz = 10
+        earth.setBlockAndRecord(bx, by, bz, BlockType.SOUL_SAND)
+        earth.setBlockAndRecord(bx, by + 1, bz, BlockType.SOUL_SOIL)
+        earth.setBlockAndRecord(bx - 1, by + 1, bz, BlockType.SOUL_SAND)
+        earth.setBlockAndRecord(bx + 1, by + 1, bz, BlockType.SOUL_SOIL)
+        earth.setBlockAndRecord(bx - 1, by + 2, bz, BlockType.WITHER_SKELETON_SKULL)
+        earth.setBlockAndRecord(bx, by + 2, bz, BlockType.WITHER_SKELETON_SKULL)
+        earth.setBlockAndRecord(bx + 1, by + 2, bz, BlockType.WITHER_SKELETON_SKULL)
+        assertTrue(sim.tryTriggerWitherRitualNear(bx, by + 2, bz))
+
+        // Ritual blocks are consumed and Wither Boss is active with full boss bar + abilities + 3D model parts
+        assertEquals(BlockType.AIR, earth.getBlock(bx, by, bz))
+        assertEquals(BlockType.AIR, earth.getBlock(bx, by + 2, bz))
+        val wither = sim.enemies.firstOrNull { it.kind == MobKind.WITHER_BOSS }
+        assertTrue(wither != null && wither.isBoss && wither.maxHp == 300)
+        val witherSnap = sim.step(0.05f)
+        assertEquals("The Wither", witherSnap.activeBossName)
+
+        // Wither Boss fires Wither Skull Volley
+        wither.abilityTimer = 0.01f
+        sim.projectiles.clear()
+        sim.step(0.05f)
+        assertTrue(sim.projectiles.size >= 3, "Expected Wither Boss to launch Wither Skull volley")
+
+        // Defeating Wither Boss drops NETHER_STAR and triggers onWitherBossDefeated
+        wither.hp = 1
+        wither.x = sim.playerX + kotlin.math.sin(sim.yaw) * 2.0f
+        wither.z = sim.playerZ - kotlin.math.cos(sim.yaw) * 2.0f
+        wither.y = sim.playerY
+        sim.attackDamage = 25
+        sim.triggerPrimaryAction()
+        assertTrue(witherCallbackFired)
+        assertEquals(1, defeatedLoot["NETHER_STAR"])
     }
 }

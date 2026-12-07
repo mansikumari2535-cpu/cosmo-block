@@ -67,6 +67,7 @@ class CosmoRepository(
                         profile.unlockedCharacters
                     ),
                     unlockedCharacters = (CharacterCatalog.STARTER_IDS + profile.unlockedCharacters).distinct().take(24),
+                    customCharacterEncoded = profile.customCharacterEncoded.take(512),
                     graphicsQuality = profile.graphicsQuality.ifBlank { "MEDIUM" },
                     musicVolume = profile.musicVolume.coerceIn(0f, 1f),
                     sfxVolume = profile.sfxVolume.coerceIn(0f, 1f),

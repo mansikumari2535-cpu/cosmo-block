@@ -28,7 +28,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getCharactersCatalog, getSharedCatalog, searchEnderPokemon } from '../bridge/sharedBridge';
+import { getCharactersCatalog, getSharedCatalog } from '../bridge/sharedBridge';
 import {
   decodeCsvList,
   decodeSlotsString,
@@ -81,7 +81,7 @@ export type ActiveModalType =
   | 'FURNACE'
   | 'UPGRADE_FORGE'
   | 'PLANETS'
-  | 'ENDER_POKEDEX'
+  | 'COSMIC_BEASTS'
   | 'CHEST'
   | 'MISSIONS'
   | 'CHARACTERS'
@@ -246,7 +246,6 @@ export const GameModals: React.FC<ModalProps> = ({
   const [pocketGrid, setPocketGrid] = useState<string[]>(['', '', '', '']);
   const [tableGrid, setTableGrid] = useState<string[]>(['', '', '', '', '', '', '', '', '']);
   const [pickerItem, setPickerItem] = useState<string>('');
-  const [pokedexQuery, setPokedexQuery] = useState('');
 
   if (modal === 'NONE') return null;
 
@@ -256,6 +255,9 @@ export const GameModals: React.FC<ModalProps> = ({
         profile={profile}
         onSelectCharacter={(cid) => {
           session.selectCharacter(cid);
+        }}
+        onSaveCustomCharacter={(encoded, selectNow) => {
+          session.saveCustomCharacter(encoded, selectNow);
         }}
         onClose={onClose}
       />
@@ -1264,16 +1266,19 @@ export const GameModals: React.FC<ModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onOpenModal('ENDER_POKEDEX')}
+            onClick={() => onOpenModal('COSMIC_BEASTS')}
+            data-testid="open_cosmic_beasts_modal"
             className="flex items-center gap-1.5 rounded-xl bg-violet-500 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-violet-400"
           >
-            <Sparkles className="h-4 w-4" /> ENDER POKÉ-TEAM (1,025)
+            <Sparkles className="h-4 w-4" /> COSMIC BEASTS (6)
           </button>
         </div>
 
         <div className="space-y-2.5">
           {catalog.planets.map((p) => {
-            const unlocked = isCreative || unlockedPlanets.includes(p.id);
+            const sunBlockedEnd =
+              p.id === 'end' && profile.activePlanetId !== 'sun' && profile.activePlanetId !== 'end';
+            const unlocked = !sunBlockedEnd && (isCreative || unlockedPlanets.includes(p.id));
             const current = p.id === profile.activePlanetId;
             const bossDone = defeatedBosses.includes(p.boss.id) || defeatedBosses.includes(p.id);
             const unlockKeyName = p.unlockKeyItemId ? itemById.get(p.unlockKeyItemId)?.name : undefined;
@@ -1295,8 +1300,15 @@ export const GameModals: React.FC<ModalProps> = ({
                     {p.subtitle} • Boss: {p.boss.name}
                   </p>
                   <p className="text-[11px] text-amber-300">{p.hazardLabel}</p>
-                  {!unlocked && unlockKeyName && (
-                    <p className="text-[11px] font-semibold text-cyan-300">Unlock: Craft {unlockKeyName}</p>
+                  {sunBlockedEnd ? (
+                    <p className="text-[11px] font-semibold text-amber-300">
+                      Sun Required — Activate an End Portal on The Sun to unlock The End.
+                    </p>
+                  ) : (
+                    !unlocked &&
+                    unlockKeyName && (
+                      <p className="text-[11px] font-semibold text-cyan-300">Unlock: Craft {unlockKeyName}</p>
+                    )
                   )}
                 </div>
                 {unlocked ? (
@@ -1318,7 +1330,7 @@ export const GameModals: React.FC<ModalProps> = ({
                   </button>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-500">
-                    <Lock className="h-4 w-4" /> LOCKED
+                    <Lock className="h-4 w-4" /> {sunBlockedEnd ? 'SUN ONLY' : 'LOCKED'}
                   </span>
                 )}
               </div>
@@ -1329,28 +1341,97 @@ export const GameModals: React.FC<ModalProps> = ({
     );
   }
 
-  if (modal === 'ENDER_POKEDEX') {
-    const pokemonList = searchEnderPokemon(pokedexQuery, 120);
+  if (modal === 'COSMIC_BEASTS') {
+    const cosmicBeasts = [
+      {
+        kind: 'LUMIFOX',
+        name: 'Lumifox',
+        role: 'Agile Light Stalker',
+        hp: 42,
+        primaryHex: '#ffd166',
+        accentHex: '#fef08a',
+        ability: 'Starlight Dash & Radiance Bolts • Fast leaping strikes',
+        drops: 'Glowstone, Gold Ingot, Ender Pearl',
+      },
+      {
+        kind: 'VOIDLING',
+        name: 'Voidling',
+        role: 'Shadow Phase Skirmisher',
+        hp: 50,
+        primaryHex: '#312e81',
+        accentHex: '#c084fc',
+        ability: 'Phase Blink & Void Bolt • Teleports beside targets',
+        drops: 'Ender Pearl ×2, Obsidian',
+      },
+      {
+        kind: 'MAGMOX',
+        name: 'Magmox',
+        role: 'Molten Crust Bruiser',
+        hp: 70,
+        primaryHex: '#7c2d12',
+        accentHex: '#fb923c',
+        ability: 'Molten Eruption & Fireball • Heavy fire-ring slam',
+        drops: 'Blaze Powder, Starheart Ore, Diamond',
+      },
+      {
+        kind: 'CRYSTHORN',
+        name: 'Crysthorn',
+        role: 'Crystal Ram Vanguard',
+        hp: 65,
+        primaryHex: '#0e7490',
+        accentHex: '#67e8f9',
+        ability: 'Prism Shard Barrage & Charge • Twin crystal horn strikes',
+        drops: 'Void Crystal ×2, Diamond, Energy Core',
+      },
+      {
+        kind: 'FLORABEAST',
+        name: 'Florabeast',
+        role: 'Luminous Spore Guardian',
+        hp: 58,
+        primaryHex: '#15803d',
+        accentHex: '#a3e635',
+        ability: 'Spore Nova Volley • Bursts cosmic blossoms',
+        drops: 'Luminous Flora ×2, Golden Apple, Emerald',
+      },
+      {
+        kind: 'VOID_TITAN',
+        name: 'Void Titan',
+        role: 'FINAL BOSS',
+        hp: 340,
+        primaryHex: '#110a24',
+        accentHex: '#e879f9',
+        ability: 'Abyssal Cataclysm • Triple shadow salvo & gravity shockwaves',
+        drops: 'Ender Trophy, Dragonic Blade, Starforged Helmet',
+      },
+    ];
+
     return (
       <Shell
-        title="ENDER POKÉ-TEAM (ALL 1,025 NATIONAL POKÉDEX)"
+        title="THE END • COSMIC BEASTS (6)"
         accentClass="text-violet-400 border-violet-400/40"
         onClose={onClose}
       >
         <div className="space-y-3">
+          <div className="rounded-xl border border-amber-400/50 bg-[#111A36] p-3 text-xs text-amber-300">
+            Travel Rule: End Portals activate ONLY when placed or triggered on The Sun. Defeat Void Titan in The End to
+            conquer the Cosmic Void!
+          </div>
+
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              data-testid="summon_void_titan_boss"
               onClick={() => {
-                session.summonBoss();
+                session.summonCosmicBeast('VOID_TITAN');
                 onClose();
               }}
               className="rounded-xl bg-violet-500 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-violet-400"
             >
-              SUMMON ENDER POKÉMON TEAM BOSS
+              SUMMON VOID TITAN (FINAL BOSS)
             </button>
             <button
               type="button"
+              data-testid="summon_verity_warden"
               onClick={() => {
                 session.summonVerityWarden();
                 onClose();
@@ -1360,43 +1441,45 @@ export const GameModals: React.FC<ModalProps> = ({
               SUMMON VERITY WARDEN
             </button>
           </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-cyan-400" />
-            <input
-              type="text"
-              value={pokedexQuery}
-              onChange={(e) => setPokedexQuery(e.target.value)}
-              placeholder="Search all 1,025 Pokémon by name or #Dex (e.g. Pikachu, Rayquaza, 384, Pecharunt)..."
-              className="h-10 w-full rounded-xl border border-[#24325C] bg-[#111A36] pr-3 pl-9 text-xs text-white outline-none focus:border-violet-400"
-            />
-          </div>
-          <div className="cosmo-scroll max-h-80 space-y-1.5 overflow-y-auto pr-1">
-            {pokemonList.map((sp) => (
+
+          <div className="cosmo-scroll max-h-80 space-y-2 overflow-y-auto pr-1">
+            {cosmicBeasts.map((beast) => (
               <div
-                key={sp.dex}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#24325C] bg-[#111A36] px-3 py-2"
+                key={beast.kind}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[#111A36] px-3.5 py-2.5"
+                style={{ borderColor: `${beast.accentHex}99` }}
               >
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="h-4 w-4 rounded-full border border-white/30"
-                    style={{ backgroundColor: sp.primaryHex }}
-                  />
-                  <div>
-                    <p className="text-xs font-bold text-white">
-                      {sp.formatted} {sp.name}
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 text-xs font-black"
+                    style={{
+                      backgroundColor: beast.primaryHex,
+                      borderColor: beast.accentHex,
+                      color: beast.accentHex,
+                    }}
+                  >
+                    {beast.name.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-white">
+                      {beast.name} •{' '}
+                      <span style={{ color: beast.accentHex }}>
+                        {beast.role} ({beast.hp} HP)
+                      </span>
                     </p>
-                    <p className="text-[10px] text-slate-400">
-                      {sp.typeBadge} • Move: {sp.move}
-                    </p>
+                    <p className="text-[11px] text-slate-300">{beast.ability}</p>
+                    <p className="text-[10px] text-slate-400">Drops: {beast.drops}</p>
                   </div>
                 </div>
                 <button
                   type="button"
+                  data-testid={`summon_beast_${beast.kind.toLowerCase()}`}
                   onClick={() => {
-                    session.summonEnderPokemon(sp.dex);
+                    session.summonCosmicBeast(beast.kind);
                     onClose();
                   }}
-                  className="rounded-lg bg-violet-500 px-3 py-1 text-[11px] font-bold text-white hover:bg-violet-400"
+                  className="rounded-lg px-3 py-1.5 text-[11px] font-extrabold text-[#050816]"
+                  style={{ backgroundColor: beast.accentHex }}
                 >
                   SUMMON
                 </button>

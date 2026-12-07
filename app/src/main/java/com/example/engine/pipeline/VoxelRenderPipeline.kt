@@ -621,8 +621,9 @@ class VoxelRenderPipeline {
         val bobY = sin(simulation.walkAnim) * 0.024f
         val itemId = simulation.heldItemId
 
-        val armStyle = MobModelRenderer.firstPersonArmStyle(simulation.selectedCharacterId, simulation.suitColor)
-        val charSkin = CharacterCatalog.getById(simulation.selectedCharacterId).model.skinArgb
+        val customCfg = simulation.profile.customCharacterConfig()
+        val armStyle = MobModelRenderer.firstPersonArmStyle(simulation.selectedCharacterId, simulation.suitColor, customCfg)
+        val charSkin = CharacterCatalog.getById(simulation.selectedCharacterId, customCfg).model.skinArgb
         val cloakMix = if (simulation.phantomCloakTimer > 0f) 0.45f else 0f
         fun tintCloak(base: Float, glow: Float): Float = base * (1f - cloakMix) + glow * cloakMix
 

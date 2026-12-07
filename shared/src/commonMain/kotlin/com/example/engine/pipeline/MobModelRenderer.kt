@@ -6,9 +6,13 @@ import com.example.colorRed
 import com.example.engine.EnemyEntity
 import com.example.engine.GameSimulation
 import com.example.engine.MobKind
+import com.example.data.CUSTOM_CHARACTER_ID
 import com.example.data.CharacterAccessoryKind
 import com.example.data.CharacterCatalog
 import com.example.data.CharacterDef
+import com.example.data.CustomCharacterConfig
+import com.example.data.CustomFaceStyle
+import com.example.data.CustomHairStyle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -45,8 +49,12 @@ data class FirstPersonArmStyle(
 )
 
 object MobModelRenderer {
-    fun firstPersonArmStyle(characterId: String, suitColor: Int): FirstPersonArmStyle {
-        val ch = CharacterCatalog.getById(characterId)
+    fun firstPersonArmStyle(
+        characterId: String,
+        suitColor: Int,
+        customConfig: CustomCharacterConfig? = null
+    ): FirstPersonArmStyle {
+        val ch = CharacterCatalog.getById(characterId, customConfig)
         val spec = ch.model
         val scR = colorRed(suitColor) / 255f
         val scG = colorGreen(suitColor) / 255f
@@ -83,7 +91,8 @@ object MobModelRenderer {
     }
 
     fun drawPlayerCharacter(simulation: GameSimulation, drawer: MobCubeDrawer) {
-        val ch = CharacterCatalog.getById(simulation.selectedCharacterId)
+        val customCfg = simulation.profile.customCharacterConfig()
+        val ch = CharacterCatalog.getById(simulation.selectedCharacterId, customCfg)
         val speedSq = simulation.playerVx * simulation.playerVx + simulation.playerVz * simulation.playerVz
         val animMode = when {
             simulation.swingAnim > 0.05f -> "INTERACT"
@@ -94,6 +103,7 @@ object MobModelRenderer {
         }
         emitCharacterGeometry(
             ch = ch,
+            customConfig = if (ch.id == CUSTOM_CHARACTER_ID) customCfg else null,
             px = simulation.playerX,
             py = simulation.playerY,
             pz = simulation.playerZ,
@@ -111,9 +121,10 @@ object MobModelRenderer {
         characterId: String,
         animTimeSec: Float,
         animMode: String = "IDLE",
-        yawRad: Float = 0f
+        yawRad: Float = 0f,
+        customConfig: CustomCharacterConfig? = null
     ): List<CharacterPartCube> {
-        val ch = CharacterCatalog.getById(characterId)
+        val ch = CharacterCatalog.getById(characterId, customConfig)
         val walkRate = when (animMode.uppercase()) {
             "RUN" -> 11f
             "WALK" -> 6.5f
@@ -122,9 +133,10 @@ object MobModelRenderer {
             else -> 2.0f
         }
         val swingProgress = if (animMode.uppercase() == "INTERACT") ((animTimeSec * 1.4f) % 1f) else 0f
-        val list = ArrayList<CharacterPartCube>(24)
+        val list = ArrayList<CharacterPartCube>(28)
         emitCharacterGeometry(
             ch = ch,
+            customConfig = if (ch.id == CUSTOM_CHARACTER_ID) (customConfig ?: CustomCharacterConfig()) else null,
             px = 0f,
             py = 0f,
             pz = 0f,
@@ -143,6 +155,7 @@ object MobModelRenderer {
 
     private fun emitCharacterGeometry(
         ch: CharacterDef,
+        customConfig: CustomCharacterConfig?,
         px: Float,
         py: Float,
         pz: Float,
@@ -257,11 +270,98 @@ object MobModelRenderer {
         part(armOffsetX, armCenterY, rArmFwd, armW, armH * 0.70f, armW, -1, -1, slR, slG, slB)
         part(armOffsetX, armCenterY - armH * 0.44f, rArmFwd + (if (swingAnim > 0f) 0.18f * armSwing else 0f), armW * 1.04f, armH * 0.30f, armW * 1.04f, -1, -1, glR, glG, glB)
 
-        // 4. Head (textured front face + solid/accent cranium)
-        part(0f, headCenterY, 0f, headSize, headSize, headSize, m.bodyTileId, m.mobTileId, 1f, 1f, 1f, unlit = cloaked)
+        // 4. Head (textured front face for 20 heroes, or procedural skin + eyes + hair for Custom Explorer)
+        if (ch.id == CUSTOM_CHARACTER_ID && customConfig != null) {
+            val skr = (colorRed(customConfig.skinColor) / 255f) * (if (cloaked) 0.5f else 1f)
+            val skg = (colorGreen(customConfig.skinColor) / 255f) * (if (cloaked) 0.5f else 1f)
+            val skb = (colorBlue(customConfig.skinColor) / 255f) * (if (cloaked) 0.7f else 1f)
+            val hr = colorRed(customConfig.hairColor) / 255f
+            val hg = colorGreen(customConfig.hairColor) / 255f
+            val hb = colorBlue(customConfig.hairColor) / 255f
+            val er = colorRed(customConfig.eyeColor) / 255f
+            val eg = colorGreen(customConfig.eyeColor) / 255f
+            val eb = colorBlue(customConfig.eyeColor) / 255f
 
-        // 5. Unique 3D Voxel Silhouette & Accessories per Character (20 genuinely distinct models!)
+            // Base skin head cube
+            part(0f, headCenterY, 0f, headSize, headSize, headSize, -1, -1, skr, skg, skb, unlit = cloaked)
+
+            // Procedural 3D Eyes & Face Expressions on front (+fwd)
+            val faceFwd = headSize * 0.505f
+            when (customConfig.faceStyle) {
+                CustomFaceStyle.CYBER_VISOR -> {
+                    part(0f, headCenterY + 0.02f * s, faceFwd, headSize * 0.84f, 0.11f * s, 0.04f, -1, -1, er, eg, eb, unlit = true)
+                    part(0f, headCenterY - 0.12f * s, faceFwd, 0.16f * s, 0.04f * s, 0.03f, -1, -1, 0.25f, 0.25f, 0.30f)
+                }
+                CustomFaceStyle.FIERCE -> {
+                    part(-0.11f * s, headCenterY + 0.03f * s, faceFwd, 0.10f * s, 0.08f * s, 0.03f, -1, -1, er, eg, eb, unlit = true)
+                    part(0.11f * s, headCenterY + 0.03f * s, faceFwd, 0.10f * s, 0.08f * s, 0.03f, -1, -1, er, eg, eb, unlit = true)
+                    part(-0.11f * s, headCenterY + 0.09f * s, faceFwd + 0.01f, 0.12f * s, 0.03f * s, 0.02f, -1, -1, hr, hg, hb)
+                    part(0.11f * s, headCenterY + 0.09f * s, faceFwd + 0.01f, 0.12f * s, 0.03f * s, 0.02f, -1, -1, hr, hg, hb)
+                    part(0f, headCenterY - 0.13f * s, faceFwd, 0.16f * s, 0.04f * s, 0.02f, -1, -1, 0.45f, 0.20f, 0.20f)
+                }
+                CustomFaceStyle.CHEERFUL -> {
+                    part(-0.11f * s, headCenterY + 0.02f * s, faceFwd, 0.09f * s, 0.10f * s, 0.03f, -1, -1, er, eg, eb)
+                    part(0.11f * s, headCenterY + 0.02f * s, faceFwd, 0.09f * s, 0.10f * s, 0.03f, -1, -1, er, eg, eb)
+                    part(0f, headCenterY - 0.12f * s, faceFwd, 0.18f * s, 0.05f * s, 0.03f, -1, -1, 0.96f, 0.94f, 0.92f)
+                }
+                CustomFaceStyle.MYSTIC -> {
+                    part(-0.11f * s, headCenterY + 0.02f * s, faceFwd, 0.11f * s, 0.09f * s, 0.03f, -1, -1, er, eg, eb, unlit = true)
+                    part(0.11f * s, headCenterY + 0.02f * s, faceFwd, 0.11f * s, 0.09f * s, 0.03f, -1, -1, er, eg, eb, unlit = true)
+                    part(0f, headCenterY + 0.13f * s, faceFwd, 0.05f * s, 0.05f * s, 0.03f, -1, -1, ar, ag, ab, unlit = true)
+                }
+                CustomFaceStyle.HEROIC -> {
+                    part(-0.13f * s, headCenterY + 0.02f * s, faceFwd, 0.05f * s, 0.08f * s, 0.025f, -1, -1, 0.96f, 0.97f, 1.0f)
+                    part(-0.08f * s, headCenterY + 0.02f * s, faceFwd, 0.06f * s, 0.08f * s, 0.028f, -1, -1, er, eg, eb)
+                    part(0.13f * s, headCenterY + 0.02f * s, faceFwd, 0.05f * s, 0.08f * s, 0.025f, -1, -1, 0.96f, 0.97f, 1.0f)
+                    part(0.08f * s, headCenterY + 0.02f * s, faceFwd, 0.06f * s, 0.08f * s, 0.028f, -1, -1, er, eg, eb)
+                    part(0f, headCenterY - 0.13f * s, faceFwd, 0.15f * s, 0.04f * s, 0.025f, -1, -1, 0.55f, 0.34f, 0.25f)
+                }
+            }
+
+            // Procedural 3D Hair Styles
+            when (customConfig.hairStyle) {
+                CustomHairStyle.SHORT -> {
+                    part(0f, headCenterY + headSize * 0.44f, 0f, headSize * 1.06f, 0.14f * s, headSize * 1.06f, -1, -1, hr, hg, hb)
+                    part(0f, headCenterY + headSize * 0.12f, -headSize * 0.46f, headSize * 1.04f, headSize * 0.72f, 0.10f * s, -1, -1, hr, hg, hb)
+                }
+                CustomHairStyle.SPIKY -> {
+                    part(0f, headCenterY + headSize * 0.44f, 0f, headSize * 1.06f, 0.14f * s, headSize * 1.06f, -1, -1, hr, hg, hb)
+                    part(-0.14f * s, headCenterY + headSize * 0.58f, 0.05f, 0.12f * s, 0.16f * s, 0.14f * s, -1, -1, hr, hg, hb)
+                    part(0.14f * s, headCenterY + headSize * 0.58f, 0.05f, 0.12f * s, 0.16f * s, 0.14f * s, -1, -1, hr, hg, hb)
+                    part(0f, headCenterY + headSize * 0.62f, -0.02f, 0.14f * s, 0.20f * s, 0.16f * s, -1, -1, hr, hg, hb)
+                    part(0f, headCenterY + headSize * 0.14f, -headSize * 0.46f, headSize * 1.04f, headSize * 0.68f, 0.10f * s, -1, -1, hr, hg, hb)
+                }
+                CustomHairStyle.LONG_FLOWING -> {
+                    part(0f, headCenterY + headSize * 0.44f, 0f, headSize * 1.08f, 0.14f * s, headSize * 1.08f, -1, -1, hr, hg, hb)
+                    part(-headSize * 0.51f, headCenterY - 0.06f * s, -0.03f, 0.09f * s, headSize * 1.25f, headSize * 0.72f, -1, -1, hr, hg, hb)
+                    part(headSize * 0.51f, headCenterY - 0.06f * s, -0.03f, 0.09f * s, headSize * 1.25f, headSize * 0.72f, -1, -1, hr, hg, hb)
+                    part(0f, headCenterY - 0.12f * s, -headSize * 0.48f, headSize * 1.04f, headSize * 1.38f, 0.11f * s, -1, -1, hr, hg, hb)
+                }
+                CustomHairStyle.BOB_CUT -> {
+                    part(0f, headCenterY + headSize * 0.44f, 0f, headSize * 1.08f, 0.14f * s, headSize * 1.08f, -1, -1, hr, hg, hb)
+                    part(-headSize * 0.50f, headCenterY + 0.02f * s, 0f, 0.08f * s, headSize * 0.92f, headSize * 0.94f, -1, -1, hr, hg, hb)
+                    part(headSize * 0.50f, headCenterY + 0.02f * s, 0f, 0.08f * s, headSize * 0.92f, headSize * 0.94f, -1, -1, hr, hg, hb)
+                    part(0f, headCenterY + 0.04f * s, -headSize * 0.47f, headSize * 1.06f, headSize * 0.88f, 0.10f * s, -1, -1, hr, hg, hb)
+                }
+                CustomHairStyle.MOHAWK -> {
+                    part(0f, headCenterY + headSize * 0.56f, 0f, 0.14f * s, 0.24f * s, headSize * 0.98f, -1, -1, hr, hg, hb)
+                    part(0f, headCenterY + 0.10f * s, -headSize * 0.47f, 0.14f * s, 0.48f * s, 0.09f * s, -1, -1, hr, hg, hb)
+                }
+                CustomHairStyle.AFRO -> {
+                    part(0f, headCenterY + 0.16f * s, -0.04f, headSize * 1.28f, headSize * 0.86f, headSize * 1.24f, -1, -1, hr, hg, hb)
+                }
+                CustomHairStyle.HOODED -> {
+                    part(0f, headCenterY + 0.12f * s, -0.06f, headSize * 1.16f, headSize * 1.06f, headSize * 1.12f, -1, -1, hr, hg, hb)
+                }
+                CustomHairStyle.BALD -> Unit
+            }
+        } else {
+            part(0f, headCenterY, 0f, headSize, headSize, headSize, m.bodyTileId, m.mobTileId, 1f, 1f, 1f, unlit = cloaked)
+        }
+
+        // 5. Unique 3D Voxel Silhouette & Accessories per Character
         when (m.accessory) {
+            CharacterAccessoryKind.NONE -> Unit
             CharacterAccessoryKind.EXPLORER_PACK -> {
                 // Expedition backpack + brass compass satchel + visor cap brim
                 part(0f, torsoCenterY + 0.04f, -torsoD * 0.85f, torsoW * 0.78f, torsoH * 0.68f, 0.22f, -1, -1, 0.56f, 0.38f, 0.22f)
@@ -473,17 +573,123 @@ object MobModelRenderer {
                 drawer.drawCube(x - cosY * 0.72f * s, y + 1.05f * s, z - sinY * 0.72f * s, 0.28f * s, 1.05f * s, 0.28f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
                 drawer.drawCube(x + cosY * 0.72f * s, y + 1.05f * s, z + sinY * 0.72f * s, 0.28f * s, 1.05f * s, 0.28f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
             }
-            MobKind.ENDER_POKEMON -> {
-                // Hovering articulated Ender Pokemon with flapping wings & aura crest
-                val flap = sin(simulation.dayTime * 40f + enemy.pokemonDexNumber) * 0.28f * s
-                val bob = sin(simulation.dayTime * 25f + enemy.pokemonDexNumber) * 0.18f * s
-                drawer.drawCube(x, y + 1.0f * s + bob, z, 0.78f * s, 0.72f * s, 0.95f * s, yaw, bodyTile, frontTile, pr, pg, pb, false)
-                drawer.drawCube(x + sinY * 0.55f * s, y + 1.38f * s + bob, z - cosY * 0.55f * s, 0.54f * s, 0.48f * s, 0.52f * s, yaw, frontTile, frontTile, ar, ag, ab, true)
-                // Wings
-                drawer.drawCube(x - cosY * 0.85f * s, y + 1.15f * s + bob + flap, z - sinY * 0.85f * s, 0.85f * s, 0.12f * s, 0.55f * s, yaw, -1, -1, ar, ag, ab, true)
-                drawer.drawCube(x + cosY * 0.85f * s, y + 1.15f * s + bob + flap, z + sinY * 0.85f * s, 0.85f * s, 0.12f * s, 0.55f * s, yaw, -1, -1, ar, ag, ab, true)
-                // Tail
-                drawer.drawCube(x - sinY * 0.72f * s, y + 0.9f * s + bob, z + cosY * 0.72f * s, 0.24f * s, 0.24f * s, 0.7f * s, yaw, -1, -1, pr, pg, pb, false)
+            MobKind.WITHER_BOSS -> {
+                // Iconic hovering 3-headed Wither Boss (ribbed spine + T-shoulders + 3 skulls)
+                val bob = sin(simulation.dayTime * 36f + x) * 0.16f * s
+                val bodyY = y + bob
+                // Ribbed obsidian spine & lower tail
+                drawer.drawCube(x - sinY * 0.16f * s, bodyY + 0.35f * s, z + cosY * 0.16f * s, 0.24f * s, 0.62f * s, 0.24f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, bodyY + 0.96f * s, z, 0.42f * s, 0.84f * s, 0.34f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                // Horizontal bone rib rings
+                drawer.drawCube(x, bodyY + 1.15f * s, z, 0.72f * s, 0.14f * s, 0.42f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, bodyY + 0.82f * s, z, 0.62f * s, 0.14f * s, 0.38f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                // Wide T-bar shoulders
+                drawer.drawCube(x, bodyY + 1.48f * s, z, 1.56f * s, 0.26f * s, 0.32f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                // Central Main Skull
+                drawer.drawCube(x + sinY * 0.08f * s, bodyY + 1.94f * s, z - cosY * 0.08f * s, 0.56f * s, 0.56f * s, 0.56f * s, yaw, bodyTile, frontTile, 1f, 1f, 1f, true)
+                // Left & Right Satellite Skulls
+                drawer.drawCube(x - cosY * 0.66f * s, bodyY + 1.82f * s, z - sinY * 0.66f * s, 0.40f * s, 0.40f * s, 0.40f * s, yaw, bodyTile, frontTile, 1f, 1f, 1f, true)
+                drawer.drawCube(x + cosY * 0.66f * s, bodyY + 1.82f * s, z + sinY * 0.66f * s, 0.40f * s, 0.40f * s, 0.40f * s, yaw, bodyTile, frontTile, 1f, 1f, 1f, true)
+                // Glowing Wither Core (brighter when below 50% HP Wither Armor)
+                val armored = enemy.hp * 2 <= enemy.maxHp
+                drawer.drawCube(x, bodyY + 1.05f * s, z, 0.24f * s, 0.32f * s, 0.40f * s, yaw, -1, -1, if (armored) 0.4f else ar, if (armored) 0.95f else ag, 1.0f, true)
+            }
+            MobKind.LUMIFOX -> {
+                // Agile radiant void-fox with sleek muzzle, glowing starlight twin tails & tall tipped ears
+                val hop = abs(sin(simulation.dayTime * 34f + x)) * 0.14f * s
+                val tailWag = sin(simulation.dayTime * 28f + z) * 0.22f * s
+                // Legs
+                drawer.drawCube(x - cosY * 0.18f * s + sinY * 0.26f * s, y + 0.22f * s, z - sinY * 0.18f * s - cosY * 0.26f * s + walk * 0.25f, 0.15f * s, 0.42f * s, 0.15f * s, yaw, -1, -1, pr, pg, pb, false)
+                drawer.drawCube(x + cosY * 0.18f * s + sinY * 0.26f * s, y + 0.22f * s, z + sinY * 0.18f * s - cosY * 0.26f * s - walk * 0.25f, 0.15f * s, 0.42f * s, 0.15f * s, yaw, -1, -1, pr, pg, pb, false)
+                drawer.drawCube(x - cosY * 0.18f * s - sinY * 0.28f * s, y + 0.22f * s, z - sinY * 0.18f * s + cosY * 0.28f * s - walk * 0.25f, 0.15f * s, 0.42f * s, 0.15f * s, yaw, -1, -1, pr, pg, pb, false)
+                drawer.drawCube(x + cosY * 0.18f * s - sinY * 0.28f * s, y + 0.22f * s, z + sinY * 0.18f * s + cosY * 0.28f * s + walk * 0.25f, 0.15f * s, 0.42f * s, 0.15f * s, yaw, -1, -1, pr, pg, pb, false)
+                // Sleek fox body + glowing chest ruff
+                drawer.drawCube(x, y + 0.58f * s + hop, z, 0.52f * s, 0.44f * s, 0.90f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                // Head + pointed snout + tall ears
+                drawer.drawCube(x + sinY * 0.46f * s, y + 0.90f * s + hop, z - cosY * 0.46f * s, 0.46f * s, 0.42f * s, 0.46f * s, yaw, frontTile, frontTile, 1f, 1f, 1f, true)
+                drawer.drawCube(x + sinY * 0.72f * s, y + 0.80f * s + hop, z - cosY * 0.72f * s, 0.22f * s, 0.16f * s, 0.22f * s, yaw, -1, -1, 1f, 0.94f, 0.65f, true)
+                drawer.drawCube(x - cosY * 0.16f * s + sinY * 0.42f * s, y + 1.24f * s + hop, z - sinY * 0.16f * s - cosY * 0.42f * s, 0.12f * s, 0.26f * s, 0.10f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x + cosY * 0.16f * s + sinY * 0.42f * s, y + 1.24f * s + hop, z + sinY * 0.16f * s - cosY * 0.42f * s, 0.12f * s, 0.26f * s, 0.10f * s, yaw, -1, -1, ar, ag, ab, true)
+                // Twin radiant tails
+                drawer.drawCube(x - cosY * 0.14f * s - sinY * 0.66f * s + tailWag * 0.4f, y + 0.76f * s + hop, z - sinY * 0.14f * s + cosY * 0.66f * s, 0.18f * s, 0.20f * s, 0.68f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x + cosY * 0.14f * s - sinY * 0.66f * s - tailWag * 0.4f, y + 0.76f * s + hop, z + sinY * 0.14f * s + cosY * 0.66f * s, 0.18f * s, 0.20f * s, 0.68f * s, yaw, -1, -1, ar, ag, ab, true)
+            }
+            MobKind.VOIDLING -> {
+                // Sleek hovering obsidian-violet phase stalker with floating scythe arms & orbital wisps
+                val hover = sin(simulation.dayTime * 32f + x) * 0.18f * s
+                drawer.drawCube(x, y + 0.96f * s + hover, z, 0.42f * s, 0.88f * s, 0.34f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, y + 1.68f * s + hover, z, 0.48f * s, 0.48f * s, 0.48f * s, yaw, frontTile, frontTile, 1f, 1f, 1f, true)
+                // Curved horn fins + floating rune blades
+                drawer.drawCube(x - cosY * 0.46f * s, y + 1.12f * s - hover, z - sinY * 0.46f * s, 0.14f * s, 0.72f * s, 0.22f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x + cosY * 0.46f * s, y + 1.12f * s - hover, z + sinY * 0.46f * s, 0.14f * s, 0.72f * s, 0.22f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x - sinY * 0.36f * s, y + 0.42f * s + hover, z + cosY * 0.36f * s, 0.22f * s, 0.22f * s, 0.22f * s, yaw, -1, -1, ar, ag, ab, true)
+            }
+            MobKind.MAGMOX -> {
+                // Heavy horned obsidian-magma void brute with glowing chest forge & curved magma horns
+                drawer.drawCube(x - cosY * 0.22f * s, y + 0.42f * s, z - sinY * 0.22f * s + walk * 0.2f, 0.30f * s, 0.82f * s, 0.30f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x + cosY * 0.22f * s, y + 0.42f * s, z + sinY * 0.22f * s - walk * 0.2f, 0.30f * s, 0.82f * s, 0.30f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, y + 1.22f * s, z, 0.96f * s, 0.88f * s, 0.56f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x + sinY * 0.28f * s, y + 1.24f * s, z - cosY * 0.28f * s, 0.36f * s, 0.36f * s, 0.10f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x, y + 1.88f * s, z, 0.58f * s, 0.52f * s, 0.52f * s, yaw, frontTile, frontTile, 1f, 1f, 1f, true)
+                // Giant magma horns & spiked gauntlets
+                drawer.drawCube(x - cosY * 0.34f * s, y + 2.22f * s, z - sinY * 0.34f * s, 0.14f * s, 0.36f * s, 0.14f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x + cosY * 0.34f * s, y + 2.22f * s, z + sinY * 0.34f * s, 0.14f * s, 0.36f * s, 0.14f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x - cosY * 0.68f * s, y + 1.08f * s, z - sinY * 0.68f * s - walk * 0.2f, 0.32f * s, 0.98f * s, 0.32f * s, yaw, bodyTile, bodyTile, ar, ag, ab, false)
+                drawer.drawCube(x + cosY * 0.68f * s, y + 1.08f * s, z + sinY * 0.68f * s + walk * 0.2f, 0.32f * s, 0.98f * s, 0.32f * s, yaw, bodyTile, bodyTile, ar, ag, ab, false)
+            }
+            MobKind.CRYSTHORN -> {
+                // Faceted prism-crystal sentinel with towering amethyst dorsal crystal spires & crystalline arms
+                val pulse = sin(simulation.dayTime * 28f + z) * 0.08f * s
+                drawer.drawCube(x - cosY * 0.18f * s, y + 0.42f * s, z - sinY * 0.18f * s + walk * 0.2f, 0.24f * s, 0.78f * s, 0.24f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x + cosY * 0.18f * s, y + 0.42f * s, z + sinY * 0.18f * s - walk * 0.2f, 0.24f * s, 0.78f * s, 0.24f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, y + 1.18f * s, z, 0.74f * s, 0.80f * s, 0.44f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, y + 1.82f * s, z, 0.50f * s, 0.52f * s, 0.50f * s, yaw, frontTile, frontTile, 1f, 1f, 1f, true)
+                // Dorsal crystal horn spires
+                drawer.drawCube(x, y + 2.28f * s + pulse, z, 0.18f * s, 0.46f * s, 0.18f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x - cosY * 0.26f * s, y + 1.76f * s, z - sinY * 0.26f * s + cosY * 0.22f * s, 0.16f * s, 0.44f * s, 0.16f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x + cosY * 0.26f * s, y + 1.76f * s, z + sinY * 0.26f * s + cosY * 0.22f * s, 0.16f * s, 0.44f * s, 0.16f * s, yaw, -1, -1, ar, ag, ab, true)
+                // Crystal prism arms
+                drawer.drawCube(x - cosY * 0.54f * s, y + 1.08f * s, z - sinY * 0.54f * s - walk * 0.2f, 0.22f * s, 0.84f * s, 0.24f * s, yaw, -1, -1, pr, pg, pb, true)
+                drawer.drawCube(x + cosY * 0.54f * s, y + 1.08f * s, z + sinY * 0.54f * s + walk * 0.2f, 0.22f * s, 0.84f * s, 0.24f * s, yaw, -1, -1, pr, pg, pb, true)
+            }
+            MobKind.FLORABEAST -> {
+                // Bioluminescent cosmic-flora beast with blooming flower crown, vine tendrils & bark legs
+                val bloom = sin(simulation.dayTime * 22f + x) * 0.08f * s
+                drawer.drawCube(x - cosY * 0.18f * s, y + 0.36f * s, z - sinY * 0.18f * s + walk * 0.2f, 0.22f * s, 0.68f * s, 0.22f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x + cosY * 0.18f * s, y + 0.36f * s, z + sinY * 0.18f * s - walk * 0.2f, 0.22f * s, 0.68f * s, 0.22f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, y + 1.04f * s, z, 0.62f * s, 0.72f * s, 0.40f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, y + 1.66f * s, z, 0.50f * s, 0.48f * s, 0.48f * s, yaw, frontTile, frontTile, 1f, 1f, 1f, true)
+                // Blooming star-flower petals around head
+                drawer.drawCube(x - cosY * 0.34f * s, y + 1.98f * s + bloom, z - sinY * 0.34f * s, 0.22f * s, 0.14f * s, 0.22f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x + cosY * 0.34f * s, y + 1.98f * s + bloom, z + sinY * 0.34f * s, 0.22f * s, 0.14f * s, 0.22f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x, y + 2.04f * s + bloom, z, 0.20f * s, 0.20f * s, 0.20f * s, yaw, -1, -1, 0.98f, 0.92f, 0.35f, true)
+                // Thorny vine arms
+                drawer.drawCube(x - cosY * 0.44f * s, y + 1.02f * s, z - sinY * 0.44f * s - walk * 0.25f, 0.18f * s, 0.72f * s, 0.18f * s, yaw, bodyTile, bodyTile, 0.20f, 0.85f, 0.55f, false)
+                drawer.drawCube(x + cosY * 0.44f * s, y + 1.02f * s, z + sinY * 0.44f * s + walk * 0.25f, 0.18f * s, 0.72f * s, 0.18f * s, yaw, bodyTile, bodyTile, 0.20f, 0.85f, 0.55f, false)
+            }
+            MobKind.VOID_TITAN -> {
+                // Colossal End Final Boss: Abyssal crown, armored pauldrons, glowing core reactor & orbiting monolith wings
+                val hover = sin(simulation.dayTime * 28f + x) * 0.16f * s
+                val wingPulse = cos(simulation.dayTime * 36f) * 0.18f * s
+                val enraged = enemy.hp * 2 <= enemy.maxHp
+                // Towering legs + obsidian torso + glowing abyssal core
+                drawer.drawCube(x - cosY * 0.26f * s, y + 0.48f * s, z - sinY * 0.26f * s + walk * 0.2f, 0.34f * s, 0.92f * s, 0.34f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x + cosY * 0.26f * s, y + 0.48f * s, z + sinY * 0.26f * s - walk * 0.2f, 0.34f * s, 0.92f * s, 0.34f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x, y + 1.38f * s, z, 1.06f * s, 1.02f * s, 0.58f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x + sinY * 0.32f * s, y + 1.40f * s, z - cosY * 0.32f * s, 0.42f * s, 0.42f * s, 0.12f * s, yaw, -1, -1, if (enraged) 0.98f else ar, if (enraged) 0.35f else ag, ab, true)
+                // Head + 3-point Void Crown
+                drawer.drawCube(x, y + 2.16f * s, z, 0.64f * s, 0.62f * s, 0.60f * s, yaw, frontTile, frontTile, 1f, 1f, 1f, true)
+                drawer.drawCube(x, y + 2.66f * s, z, 0.18f * s, 0.38f * s, 0.18f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x - cosY * 0.28f * s, y + 2.58f * s, z - sinY * 0.28f * s, 0.14f * s, 0.30f * s, 0.14f * s, yaw, -1, -1, 0.62f, 0.30f, 0.94f, true)
+                drawer.drawCube(x + cosY * 0.28f * s, y + 2.58f * s, z + sinY * 0.28f * s, 0.14f * s, 0.30f * s, 0.14f * s, yaw, -1, -1, 0.62f, 0.30f, 0.94f, true)
+                // Armored shoulder pauldrons & colossal arms
+                drawer.drawCube(x - cosY * 0.72f * s, y + 1.82f * s, z - sinY * 0.72f * s, 0.44f * s, 0.36f * s, 0.48f * s, yaw, -1, -1, 0.62f, 0.30f, 0.94f, true)
+                drawer.drawCube(x + cosY * 0.72f * s, y + 1.82f * s, z + sinY * 0.72f * s, 0.44f * s, 0.36f * s, 0.48f * s, yaw, -1, -1, 0.62f, 0.30f, 0.94f, true)
+                drawer.drawCube(x - cosY * 0.76f * s, y + 1.15f * s, z - sinY * 0.76f * s - walk * 0.2f, 0.32f * s, 1.08f * s, 0.32f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                drawer.drawCube(x + cosY * 0.76f * s, y + 1.15f * s, z + sinY * 0.76f * s + walk * 0.2f, 0.32f * s, 1.08f * s, 0.32f * s, yaw, bodyTile, bodyTile, pr, pg, pb, false)
+                // Orbiting Abyssal Monolith Wing Arrays
+                drawer.drawCube(x - cosY * 1.18f * s, y + 1.72f * s + hover + wingPulse, z - sinY * 1.18f * s + cosY * 0.25f * s, 0.18f * s, 0.96f * s, 0.44f * s, yaw, -1, -1, ar, ag, ab, true)
+                drawer.drawCube(x + cosY * 1.18f * s, y + 1.72f * s + hover - wingPulse, z + sinY * 1.18f * s + cosY * 0.25f * s, 0.18f * s, 0.96f * s, 0.44f * s, yaw, -1, -1, ar, ag, ab, true)
             }
             else -> {
                 // Classic Humanoid Minecraft proportions (Head 0.5, Torso 0.75, Limbs 0.70)

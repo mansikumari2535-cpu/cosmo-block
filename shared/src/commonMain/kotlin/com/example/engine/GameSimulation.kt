@@ -6,7 +6,6 @@ import com.example.data.BlockType
 import com.example.data.CharacterAbilityType
 import com.example.data.CharacterCatalog
 import com.example.data.CommanderProfile
-import com.example.data.EnderPokemonPokedex
 import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.ItemCategory
@@ -48,12 +47,18 @@ enum class MobKind(
 
     // Nether Villains
     WITHER_IMP("Wither Imp", true, 28, 6, 5, 5, 0xFF1F1624.toInt(), 0xFFFF3333.toInt()),
+    WITHER_BOSS("The Wither", true, 300, 11, 33, 34, 0xFF1F1D24.toInt(), 0xFF9D4EDD.toInt()),
     BLAZE_SENTINEL("Blaze Sentinel", true, 32, 7, 13, 13, 0xFFFF9100.toInt(), 0xFFFFEA00.toInt()),
     MAGMA_BRUTE("Magma Brute", true, 40, 8, 14, 14, 0xFF5A160C.toInt(), 0xFFFF5E00.toInt()),
 
-    // End Villains & Pokemon
-    ENDER_POKEMON("Ender Pokémon", true, 120, 8, 7, 7, 0xFF9D4EDD.toInt(), 0xFF00F5D4.toInt()),
-    SHULK_STALKER("Shulk Stalker", true, 34, 7, 7, 5, 0xFF7B2CBF.toInt(), 0xFFE0AAFF.toInt()),
+    // End Cosmic Beasts & Final Boss
+    LUMIFOX("Lumifox", true, 48, 8, 7, 7, 0xFFF59E0B.toInt(), 0xFF38BDF8.toInt()),
+    VOIDLING("Voidling", true, 54, 9, 35, 35, 0xFF1E132F.toInt(), 0xFFE879F9.toInt()),
+    MAGMOX("Magmox", true, 78, 11, 36, 36, 0xFF3A1A14.toInt(), 0xFFFF5E00.toInt()),
+    CRYSTHORN("Crysthorn", true, 68, 10, 37, 37, 0xFF06B6D4.toInt(), 0xFFC084FC.toInt()),
+    FLORABEAST("Florabeast", true, 60, 9, 38, 38, 0xFF15803D.toInt(), 0xFFF472B6.toInt()),
+    VOID_TITAN("Void Titan", true, 480, 13, 39, 39, 0xFF1B1035.toInt(), 0xFF00F5D4.toInt()),
+    SHULK_STALKER("Shulk Stalker", true, 34, 7, 35, 35, 0xFF7B2CBF.toInt(), 0xFFE0AAFF.toInt()),
 
     // Moon Villains
     LUNAR_DRONE("Lunar Drone", true, 24, 5, 15, 15, 0xFF94A3B8.toInt(), 0xFF38BDF8.toInt()),
@@ -117,7 +122,6 @@ data class EnemyEntity(
     val bossTitle: String? = null,
     val abilityName: String? = null,
     var abilityTimer: Float = 4.0f,
-    val pokemonDexNumber: Int = 0,
     val primaryColor: Int = kind.defaultPrimaryColor,
     val accentColor: Int = kind.defaultAccentColor,
     val scale: Float = 1.0f,
@@ -276,7 +280,8 @@ interface SimulationCallbacks {
     fun onOpenSpaceMap()
     fun onOpenUpgradeForge()
     fun onVerityWardenDefeated() {}
-    fun onPokemonDefeated(dexNumber: Int) {}
+    fun onWitherBossDefeated() {}
+    fun onActivateEndPortal() {}
     fun onConsumeItem(itemId: String, qty: Int): Boolean = true
     fun onConsumeSelectedSlot(qty: Int) {}
     fun onWeaponToast(message: String) {}
@@ -292,9 +297,17 @@ class GameSimulation(
     private val simLock = PlatformSyncLock()
 
     companion object {
+        fun isEndPortalPlanetAllowed(planetId: String): Boolean = planetId == "sun"
+
         fun enemiesForPlanet(planetId: String): List<MobKind> = when (planetId) {
             "nether" -> listOf(MobKind.WITHER_IMP, MobKind.BLAZE_SENTINEL, MobKind.MAGMA_BRUTE)
-            "end" -> listOf(MobKind.ENDER_POKEMON, MobKind.SHULK_STALKER)
+            "end" -> listOf(
+                MobKind.LUMIFOX,
+                MobKind.VOIDLING,
+                MobKind.MAGMOX,
+                MobKind.CRYSTHORN,
+                MobKind.FLORABEAST
+            )
             "moon" -> listOf(MobKind.LUNAR_DRONE, MobKind.CRATER_GOLEM)
             "mercury" -> listOf(MobKind.SOLAR_SCARAB, MobKind.SCORCH_GOLEM)
             "venus" -> listOf(MobKind.SULFUR_WRAITH, MobKind.ACID_CRAWLER)
@@ -306,7 +319,7 @@ class GameSimulation(
             "sun" -> listOf(MobKind.SOLAR_SERAPH, MobKind.PLASMA_WRAITH)
             else -> listOf(
                 MobKind.ZOMBIE, MobKind.SKELETON, MobKind.CREEPER, MobKind.SPIDER,
-                MobKind.PIG, MobKind.COW, MobKind.SHEEP, MobKind.CHICKEN, MobKind.VERITY_WARDEN
+                MobKind.PIG, MobKind.COW, MobKind.SHEEP, MobKind.CHICKEN
             )
         }
     }
@@ -389,6 +402,8 @@ class GameSimulation(
     private var bossAbilityBanner: String? = null
     private var bossBannerTimer = 0f
     private var attackCooldownTimer = 0f
+    private var ancientCityWardenCooldown = 0f
+    private var ancientCitySculkAccum = 0f
 
     private val weaponClips = HashMap<String, Int>()
     private var reloadTimer = 0f
@@ -414,44 +429,40 @@ class GameSimulation(
 
     private fun spawnInitialMobs() {
         enemies.clear()
-        val roster = enemiesForPlanet(world.planet.id).filter { it != MobKind.VERITY_WARDEN }
+        val roster = enemiesForPlanet(world.planet.id).filter {
+            it != MobKind.VERITY_WARDEN && it != MobKind.WITHER_BOSS && it != MobKind.VOID_TITAN
+        }
         if (roster.isEmpty()) return
 
-        for (i in 0 until 6) {
+        val spawnCount = if (world.planet.id == "end") 8 else 6
+        for (i in 0 until spawnCount) {
             val kind = roster[i % roster.size]
-            val angle = i * (PI.toFloat() * 2f / 6f) + 0.35f
+            val angle = i * (PI.toFloat() * 2f / spawnCount.toFloat()) + 0.35f
             val dist = 12f + (i % 3) * 4f
             val mx = cos(angle) * dist
             val mz = sin(angle) * dist
             val my = world.findSurfaceHeight(floor(mx).toInt(), floor(mz).toInt()) + 1f
-            if (kind == MobKind.ENDER_POKEMON) {
-                val dex = 1 + ((world.seed.toInt().let { abs(it) } + i * 137) % EnderPokemonPokedex.allPokemon.size)
-                val sp = EnderPokemonPokedex.getByDex(dex)
-                enemies.add(
-                    EnemyEntity(
-                        x = mx, y = my, z = mz,
-                        kind = MobKind.ENDER_POKEMON,
-                        name = "${sp.name} #${sp.dexNumber}",
-                        hp = 90, maxHp = 90,
-                        damage = world.planet.enemyDamage,
-                        pokemonDexNumber = sp.dexNumber,
-                        primaryColor = sp.primaryColor,
-                        accentColor = sp.accentColor,
-                        scale = 1.25f
-                    )
-                )
-            } else {
-                val hp = max(kind.defaultHp, world.planet.enemyHp)
-                enemies.add(
-                    EnemyEntity(
-                        x = mx, y = my, z = mz,
-                        kind = kind,
-                        name = kind.displayName,
-                        hp = hp, maxHp = hp,
-                        damage = if (kind.hostile) world.planet.enemyDamage else 0
-                    )
-                )
+            val hp = max(kind.defaultHp, world.planet.enemyHp)
+            val dmg = if (kind.hostile) max(kind.defaultDamage, world.planet.enemyDamage) else 0
+            val scale = when (kind) {
+                MobKind.LUMIFOX -> 0.96f
+                MobKind.VOIDLING -> 1.08f
+                MobKind.MAGMOX -> 1.32f
+                MobKind.CRYSTHORN -> 1.24f
+                MobKind.FLORABEAST -> 1.16f
+                else -> 1.0f
             }
+            enemies.add(
+                EnemyEntity(
+                    x = mx, y = my, z = mz,
+                    kind = kind,
+                    name = kind.displayName,
+                    hp = hp, maxHp = hp,
+                    damage = dmg,
+                    abilityTimer = 2.2f + (i % 4) * 0.7f,
+                    scale = scale
+                )
+            )
         }
     }
 
@@ -467,6 +478,8 @@ class GameSimulation(
         miningProgress = 0f
         reloadingWeaponId = null
         reloadTimer = 0f
+        ancientCityWardenCooldown = 0f
+        ancientCitySculkAccum = 0f
         respawnOnStarterPad()
         spawnInitialMobs()
         audio.setEnvironment(world.planet.orderIndex, false)
@@ -539,40 +552,37 @@ class GameSimulation(
             val fy = world.findSurfaceHeight(floor(fx).toInt(), floor(fz).toInt()) + 1.5f
 
             if (world.planet.id == "end") {
-                val captain = EnderPokemonPokedex.getByDex(384) // Rayquaza / Ender Pokemon Team leader
                 enemies.add(
                     EnemyEntity(
                         x = fx, y = fy, z = fz,
-                        kind = MobKind.ENDER_POKEMON,
-                        name = "${boss.name} (${captain.name})",
+                        kind = MobKind.VOID_TITAN,
+                        name = boss.name,
                         hp = boss.maxHp, maxHp = boss.maxHp,
                         damage = boss.attackDamage,
                         isBoss = true,
                         bossTitle = boss.title,
                         abilityName = boss.abilityName,
-                        pokemonDexNumber = captain.dexNumber,
+                        abilityTimer = 2.4f,
                         primaryColor = boss.primaryColor,
                         accentColor = boss.accentColor,
                         scale = boss.scale
                     )
                 )
-                // Deploy 2 Ender Pokemon teammates automatically
-                val teammateDexes = listOf(150, 493) // Mewtwo, Arceus
-                teammateDexes.forEachIndexed { idx, dex ->
-                    val sp = EnderPokemonPokedex.getByDex(dex)
+                // Deploy Voidling & Crysthorn vanguard guards for a challenging Final Boss encounter
+                val guardKinds = listOf(MobKind.VOIDLING, MobKind.CRYSTHORN)
+                guardKinds.forEachIndexed { idx, gKind ->
                     enemies.add(
                         EnemyEntity(
-                            x = fx + (if (idx == 0) -3.5f else 3.5f),
+                            x = fx + (if (idx == 0) -3.8f else 3.8f),
                             y = fy,
                             z = fz - 1.5f,
-                            kind = MobKind.ENDER_POKEMON,
-                            name = "${sp.name} #${sp.dexNumber}",
-                            hp = 120, maxHp = 120,
-                            damage = boss.attackDamage - 2,
-                            pokemonDexNumber = dex,
-                            primaryColor = sp.primaryColor,
-                            accentColor = sp.accentColor,
-                            scale = 1.5f
+                            kind = gKind,
+                            name = gKind.displayName,
+                            hp = gKind.defaultHp,
+                            maxHp = gKind.defaultHp,
+                            damage = gKind.defaultDamage,
+                            abilityTimer = 2.8f + idx * 0.9f,
+                            scale = 1.25f
                         )
                     )
                 }
@@ -607,7 +617,7 @@ class GameSimulation(
     fun summonVerityWarden(asBoss: Boolean = true) = withPlatformLock(simLock) {
         val fx = playerX + sin(yaw) * 6f
         val fz = playerZ - cos(yaw) * 6f
-        val fy = world.findSurfaceHeight(floor(fx).toInt(), floor(fz).toInt()) + 1f
+        val fy = world.findGroundHeightBelow(floor(fx).toInt(), floor(playerY + 4f).toInt(), floor(fz).toInt()) + 1f
         enemies.add(
             EnemyEntity(
                 x = fx, y = fy, z = fz,
@@ -629,26 +639,90 @@ class GameSimulation(
         bossBannerTimer = 3.5f
     }
 
-    fun summonEnderPokemonMember(dexNumber: Int) = withPlatformLock(simLock) {
-        val sp = EnderPokemonPokedex.getByDex(dexNumber)
-        val fx = playerX + sin(yaw) * 5.5f
-        val fz = playerZ - cos(yaw) * 5.5f
+    private fun isSoulBlock(block: BlockType): Boolean =
+        block == BlockType.SOUL_SAND || block == BlockType.SOUL_SOIL
+
+    fun tryTriggerWitherRitualNear(wx: Int, wy: Int, wz: Int): Boolean = withPlatformLock(simLock) {
+        val orientations = arrayOf(intArrayOf(1, 0), intArrayOf(0, 1))
+        for (bx in (wx - 1)..(wx + 1)) {
+            for (by in (wy - 2)..wy) {
+                for (bz in (wz - 1)..(wz + 1)) {
+                    if (by < 1 || by + 2 >= PlanetWorld.CHUNK_HEIGHT - 1) continue
+                    if (!isSoulBlock(world.getBlock(bx, by, bz))) continue
+                    if (!isSoulBlock(world.getBlock(bx, by + 1, bz))) continue
+                    for (dir in orientations) {
+                        val dx = dir[0]
+                        val dz = dir[1]
+                        val leftArm = isSoulBlock(world.getBlock(bx - dx, by + 1, bz - dz))
+                        val rightArm = isSoulBlock(world.getBlock(bx + dx, by + 1, bz + dz))
+                        val headL = world.getBlock(bx - dx, by + 2, bz - dz) == BlockType.WITHER_SKELETON_SKULL
+                        val headC = world.getBlock(bx, by + 2, bz) == BlockType.WITHER_SKELETON_SKULL
+                        val headR = world.getBlock(bx + dx, by + 2, bz + dz) == BlockType.WITHER_SKELETON_SKULL
+                        if (leftArm && rightArm && headL && headC && headR) {
+                            world.setBlockAndRecord(bx, by, bz, BlockType.AIR)
+                            world.setBlockAndRecord(bx, by + 1, bz, BlockType.AIR)
+                            world.setBlockAndRecord(bx - dx, by + 1, bz - dz, BlockType.AIR)
+                            world.setBlockAndRecord(bx + dx, by + 1, bz + dz, BlockType.AIR)
+                            world.setBlockAndRecord(bx - dx, by + 2, bz - dz, BlockType.AIR)
+                            world.setBlockAndRecord(bx, by + 2, bz, BlockType.AIR)
+                            world.setBlockAndRecord(bx + dx, by + 2, bz + dz, BlockType.AIR)
+
+                            enemies.removeAll { it.kind == MobKind.WITHER_BOSS }
+                            enemies.add(
+                                EnemyEntity(
+                                    x = bx + 0.5f,
+                                    y = by + 2.4f,
+                                    z = bz + 0.5f,
+                                    kind = MobKind.WITHER_BOSS,
+                                    name = "The Wither",
+                                    hp = 300,
+                                    maxHp = 300,
+                                    damage = 11,
+                                    isBoss = true,
+                                    bossTitle = "Harbinger of Decay",
+                                    abilityName = "Wither Skull Volley",
+                                    abilityTimer = 2.0f,
+                                    primaryColor = 0xFF1F1D24.toInt(),
+                                    accentColor = 0xFF9D4EDD.toInt(),
+                                    scale = 2.5f
+                                )
+                            )
+                            spawnBlockParticles(bx + 0.5f, by + 2.0f, bz + 0.5f, 0xFF9D4EDD.toInt(), 18)
+                            spawnBlockParticles(bx + 0.5f, by + 1.5f, bz + 0.5f, 0xFF00F5D4.toInt(), 10)
+                            audio.playBossRoar()
+                            audio.setEnvironment(world.planet.orderIndex, true)
+                            bossAbilityBanner = "The Wither awakens!"
+                            bossBannerTimer = 4.0f
+                            return@withPlatformLock true
+                        }
+                    }
+                }
+            }
+        }
+        return@withPlatformLock false
+    }
+
+    fun summonCosmicBeast(kind: MobKind) = withPlatformLock(simLock) {
+        val fx = playerX + sin(yaw) * 6f
+        val fz = playerZ - cos(yaw) * 6f
         val fy = world.findSurfaceHeight(floor(fx).toInt(), floor(fz).toInt()) + 1f
+        val isFinalBoss = kind == MobKind.VOID_TITAN
         enemies.add(
             EnemyEntity(
                 x = fx, y = fy, z = fz,
-                kind = MobKind.ENDER_POKEMON,
-                name = "${sp.name} #${sp.dexNumber}",
-                hp = 140, maxHp = 140,
-                damage = 8,
-                pokemonDexNumber = sp.dexNumber,
-                primaryColor = sp.primaryColor,
-                accentColor = sp.accentColor,
-                scale = 1.6f
+                kind = kind,
+                name = kind.displayName,
+                hp = kind.defaultHp, maxHp = kind.defaultHp,
+                damage = kind.defaultDamage,
+                isBoss = isFinalBoss,
+                bossTitle = if (isFinalBoss) "Final Boss of the Obsidian Void" else null,
+                abilityName = if (isFinalBoss) "Abyssal Cataclysm" else null,
+                abilityTimer = 2.4f,
+                scale = if (isFinalBoss) 3.2f else 1.25f
             )
         )
         audio.playBossRoar()
-        bossAbilityBanner = "Summoned #${sp.dexNumber} ${sp.name}!"
+        bossAbilityBanner = "${kind.displayName} Appears!"
         bossBannerTimer = 3.0f
     }
 
@@ -995,6 +1069,20 @@ class GameSimulation(
                 if (isRedstoneRelated(toPlace)) {
                     evaluateRedstoneNow()
                 }
+                if (toPlace == BlockType.WITHER_SKELETON_SKULL || toPlace == BlockType.SOUL_SAND || toPlace == BlockType.SOUL_SOIL) {
+                    tryTriggerWitherRitualNear(hit.placeX, hit.placeY, hit.placeZ)
+                }
+                if (toPlace == BlockType.END_PORTAL) {
+                    if (isEndPortalPlanetAllowed(world.planet.id)) {
+                        spawnBlockParticles(hit.placeX + 0.5f, hit.placeY + 1.0f, hit.placeZ + 0.5f, 0xFF00F5D4.toInt(), 16)
+                        spawnBlockParticles(hit.placeX + 0.5f, hit.placeY + 1.0f, hit.placeZ + 0.5f, 0xFF9D4EDD.toInt(), 12)
+                        audio.playLevelUp()
+                        callbacks.onActivateEndPortal()
+                    } else {
+                        spawnBlockParticles(hit.placeX + 0.5f, hit.placeY + 1.0f, hit.placeZ + 0.5f, 0xFFEF4444.toInt(), 8)
+                        callbacks.onWeaponToast("End Portal cannot activate on ${world.planet.name}! Use it on The Sun.")
+                    }
+                }
             }
         }
     }
@@ -1006,6 +1094,18 @@ class GameSimulation(
             BlockType.STORAGE_CHEST -> { callbacks.onOpenChest(); true }
             BlockType.LAUNCHPAD -> { callbacks.onOpenSpaceMap(); true }
             BlockType.UPGRADE_FORGE -> { callbacks.onOpenUpgradeForge(); true }
+            BlockType.END_PORTAL -> {
+                if (isEndPortalPlanetAllowed(world.planet.id)) {
+                    spawnBlockParticles(wx + 0.5f, wy + 1.0f, wz + 0.5f, 0xFF00F5D4.toInt(), 16)
+                    spawnBlockParticles(wx + 0.5f, wy + 1.0f, wz + 0.5f, 0xFF9D4EDD.toInt(), 12)
+                    audio.playLevelUp()
+                    callbacks.onActivateEndPortal()
+                } else {
+                    spawnBlockParticles(wx + 0.5f, wy + 1.0f, wz + 0.5f, 0xFFEF4444.toInt(), 8)
+                    callbacks.onWeaponToast("End Portal only activates on The Sun! (Blocked on ${world.planet.name})")
+                }
+                true
+            }
             BlockType.LEVER_OFF -> {
                 world.setBlockAndRecord(wx, wy, wz, BlockType.LEVER_ON)
                 audio.playBlockPlace()
@@ -1205,6 +1305,12 @@ class GameSimulation(
             callbacks.onBlockMined(block, dropId)
         }
         if (isRedstoneRelated(block)) evaluateRedstoneNow()
+        if (world.planet.id == "earth" &&
+            block in setOf(BlockType.SCULK, BlockType.SCULK_SENSOR, BlockType.SCULK_SHRIEKER, BlockType.SCULK_CATALYST, BlockType.SCULK_VEIN) &&
+            world.isInsideAncientCity(wx, wy, wz)
+        ) {
+            triggerAncientCityWardenSpawn(brokeSculk = true)
+        }
     }
 
     private fun applyReactionAndKnockback(
@@ -1246,17 +1352,29 @@ class GameSimulation(
         if (enemy.hp <= 0) {
             enemies.remove(enemy)
             val xp = when {
-                enemy.isBoss -> world.planet.boss.rewardXp
+                enemy.kind == MobKind.WITHER_BOSS -> 750L
+                enemy.kind == MobKind.VOID_TITAN || enemy.isBoss -> world.planet.boss.rewardXp
                 enemy.kind == MobKind.VERITY_WARDEN -> 350L
-                enemy.kind == MobKind.ENDER_POKEMON -> 120L
+                enemy.kind == MobKind.MAGMOX -> 70L
+                enemy.kind == MobKind.CRYSTHORN -> 65L
+                enemy.kind == MobKind.FLORABEAST -> 60L
+                enemy.kind == MobKind.VOIDLING -> 55L
+                enemy.kind == MobKind.LUMIFOX -> 45L
                 else -> 25L
             }
             val loot = when {
-                enemy.isBoss -> world.planet.boss.rewardItems
+                enemy.kind == MobKind.WITHER_BOSS -> mapOf("NETHER_STAR" to 1, "SOUL_SAND" to 4, "OBSIDIAN" to 4, "DIAMOND" to 5)
+                enemy.kind == MobKind.VOID_TITAN || enemy.isBoss -> world.planet.boss.rewardItems
                 enemy.kind == MobKind.CREEPER -> mapOf("GUNPOWDER" to 2)
                 enemy.kind == MobKind.COW || enemy.kind == MobKind.PIG -> mapOf("LEATHER" to 1, "COOKED_BEEF" to 1)
                 enemy.kind == MobKind.SPIDER -> mapOf("STRING" to 2)
-                enemy.kind == MobKind.BLAZE_SENTINEL || enemy.kind == MobKind.WITHER_IMP -> mapOf("BLAZE_POWDER" to 1)
+                enemy.kind == MobKind.WITHER_IMP -> mapOf("BLAZE_POWDER" to 1, "WITHER_SKELETON_SKULL" to 1)
+                enemy.kind == MobKind.BLAZE_SENTINEL -> mapOf("BLAZE_POWDER" to 1)
+                enemy.kind == MobKind.LUMIFOX -> mapOf("GLOWSTONE" to 2, "GOLD_INGOT" to 1, "ENDER_PEARL" to 1)
+                enemy.kind == MobKind.VOIDLING -> mapOf("ENDER_PEARL" to 2, "OBSIDIAN" to 1)
+                enemy.kind == MobKind.MAGMOX -> mapOf("BLAZE_POWDER" to 2, "SOLAR_CORE" to 1, "DIAMOND" to 1)
+                enemy.kind == MobKind.CRYSTHORN -> mapOf("VOID_CRYSTAL" to 2, "DIAMOND" to 1, "ENERGY_CORE" to 1)
+                enemy.kind == MobKind.FLORABEAST -> mapOf("LUMINOUS_FLORA" to 2, "GOLDEN_APPLE" to 1, "EMERALD" to 1)
                 enemy.kind == MobKind.SHULK_STALKER -> mapOf("ENDER_PEARL" to 1)
                 enemy.kind == MobKind.LUNAR_DRONE || enemy.kind == MobKind.CRATER_GOLEM -> mapOf("TITANIUM_ORE" to 1)
                 enemy.kind == MobKind.MARTIAN_SCORPION || enemy.kind == MobKind.DUST_RAIDER -> mapOf("REDSTONE" to 2)
@@ -1268,15 +1386,14 @@ class GameSimulation(
                 enemy.kind == MobKind.ABYSSAL_DRIFTER || enemy.kind == MobKind.TRIDENT_GUARD -> mapOf("TRIDENTITE_ORE" to 1)
                 enemy.kind == MobKind.SOLAR_SERAPH || enemy.kind == MobKind.PLASMA_WRAITH -> mapOf("SOLAR_CORE" to 1)
                 enemy.kind == MobKind.VERITY_WARDEN -> mapOf("DIAMOND" to 3, "REDSTONE" to 5)
-                enemy.kind == MobKind.ENDER_POKEMON -> mapOf("ENDER_PEARL" to 2, "DIAMOND" to 2)
                 else -> mapOf("IRON_INGOT" to 1)
             }
             callbacks.onEnemyDefeated(enemy.isBoss, xp, loot)
             if (enemy.kind == MobKind.VERITY_WARDEN) {
                 callbacks.onVerityWardenDefeated()
             }
-            if (enemy.kind == MobKind.ENDER_POKEMON && enemy.pokemonDexNumber > 0) {
-                callbacks.onPokemonDefeated(enemy.pokemonDexNumber)
+            if (enemy.kind == MobKind.WITHER_BOSS) {
+                callbacks.onWitherBossDefeated()
             }
             if (enemies.none { it.isBoss }) {
                 audio.setEnvironment(world.planet.orderIndex, false)
@@ -1359,6 +1476,7 @@ class GameSimulation(
         if (dispenserCooldown > 0f) dispenserCooldown = (dispenserCooldown - dt).coerceAtLeast(0f)
         if (phantomCloakTimer > 0f) phantomCloakTimer = (phantomCloakTimer - dt).coerceAtLeast(0f)
         if (characterAbilityCooldown > 0f) characterAbilityCooldown = (characterAbilityCooldown - dt).coerceAtLeast(0f)
+        if (ancientCityWardenCooldown > 0f) ancientCityWardenCooldown = (ancientCityWardenCooldown - dt).coerceAtLeast(0f)
         if (bossBannerTimer > 0f) {
             bossBannerTimer -= dt
             if (bossBannerTimer <= 0f) bossAbilityBanner = null
@@ -1483,10 +1601,11 @@ class GameSimulation(
             oxygen = maxOxygen
         }
 
+        checkAncientCityExploration(dt)
         updateEntities(dt)
 
         val activeBoss = enemies.firstOrNull { it.isBoss }
-        val biome = world.getBiomeAt(floor(playerX).toInt(), floor(playerZ).toInt())
+        val biome = world.getBiomeAt(floor(playerX).toInt(), floor(playerY).toInt(), floor(playerZ).toInt())
         val targetLight = if (hit != null) world.getBlockLight(hit.placeX, hit.placeY, hit.placeZ) else 15
         val yawDeg = (((yaw * 180f / PI.toFloat()) % 360f) + 360f) % 360f
         val pitchDeg = (pitch * 180f / PI.toFloat())
@@ -1793,21 +1912,118 @@ class GameSimulation(
                     if (e.hostile && stealthDetectMax > 0.5f && dist in 0.5f..stealthDetectMax) {
                         e.yaw = atan2(dx, -dz)
                         if (dist > 1.8f) {
-                            val spd = if (e.isBoss) 2.5f else 2.0f
+                            val spd = when {
+                                e.kind == MobKind.LUMIFOX -> 3.4f
+                                e.kind == MobKind.VOIDLING -> 2.8f
+                                e.kind == MobKind.VOID_TITAN || e.isBoss -> 2.7f
+                                else -> 2.0f
+                            }
                             e.x += (dx / dist) * spd * dt
                             e.z += (dz / dist) * spd * dt
-                            e.walkCycle = (e.walkCycle + dt * 6f) % (2f * PI.toFloat())
+                            e.walkCycle = (e.walkCycle + dt * (if (e.kind == MobKind.LUMIFOX) 9f else 6f)) % (2f * PI.toFloat())
                         }
 
-                        if (dist < 2.1f && e.attackCooldown <= 0f) {
-                            e.attackCooldown = 1.25f
+                        if (dist < 2.2f && e.attackCooldown <= 0f) {
+                            e.attackCooldown = if (e.kind == MobKind.LUMIFOX) 0.95f else 1.25f
                             applyPlayerDamage(e.damage)
                         }
 
-                        // Special Ranged Abilities (Verity Warden Sonic Boom / Boss blasts)
+                        // Special Ranged Abilities (Verity Warden / Wither / 6 Cosmic Beasts / Void Titan Final Boss)
                         e.abilityTimer -= dt
-                        if (e.abilityTimer <= 0f && dist <= 20f) {
-                            if (e.kind == MobKind.VERITY_WARDEN) {
+                        if (e.abilityTimer <= 0f && dist <= 26f) {
+                            if (e.kind == MobKind.WITHER_BOSS) {
+                                val enraged = e.hp * 2 <= e.maxHp
+                                e.abilityTimer = if (enraged) 2.2f else 3.0f
+                                val dyAim = (playerY + 1.0f) - (e.y + 1.45f * e.scale)
+                                val totalLen = sqrt(dx * dx + dyAim * dyAim + dz * dz).coerceAtLeast(0.1f)
+                                val baseVx = dx / totalLen
+                                val baseVy = dyAim / totalLen
+                                val baseVz = dz / totalLen
+                                val perpX = -baseVz
+                                val perpZ = baseVx
+                                val spreads = floatArrayOf(-0.14f, 0f, 0.14f)
+                                for (idx in spreads.indices) {
+                                    val sp = spreads[idx]
+                                    val sx = baseVx + perpX * sp
+                                    val sz = baseVz + perpZ * sp
+                                    val nLen = sqrt(sx * sx + baseVy * baseVy + sz * sz).coerceAtLeast(0.1f)
+                                    val boltColor = if (idx == 1) 0xFF9D4EDD.toInt() else 0xFF2B2D42.toInt()
+                                    projectiles.add(
+                                        ProjectileEntity(
+                                            x = e.x + perpX * sp * 1.4f,
+                                            y = e.y + 1.45f * e.scale,
+                                            z = e.z + perpZ * sp * 1.4f,
+                                            vx = (sx / nLen) * 15f,
+                                            vy = (baseVy / nLen) * 15f,
+                                            vz = (sz / nLen) * 15f,
+                                            life = 2.6f,
+                                            damage = max(6, e.damage - (if (enraged) 1 else 3)),
+                                            color = boltColor,
+                                            fromPlayer = false,
+                                            size = 0.36f
+                                        )
+                                    )
+                                }
+                                spawnBlockParticles(e.x, e.y + 1.4f * e.scale, e.z, 0xFF9D4EDD.toInt(), 8)
+                                audio.playBossRoar()
+                            } else if (e.kind == MobKind.VOID_TITAN) {
+                                val enraged = e.hp * 2 <= e.maxHp
+                                e.abilityTimer = if (enraged) 2.1f else 2.9f
+                                val dyAim = (playerY + 1.0f) - (e.y + 1.55f * e.scale)
+                                val totalLen = sqrt(dx * dx + dyAim * dyAim + dz * dz).coerceAtLeast(0.1f)
+                                val baseVx = dx / totalLen
+                                val baseVy = dyAim / totalLen
+                                val baseVz = dz / totalLen
+                                val perpX = -baseVz
+                                val perpZ = baseVx
+                                val spreads = if (enraged) floatArrayOf(-0.20f, -0.08f, 0f, 0.08f, 0.20f) else floatArrayOf(-0.16f, 0f, 0.16f)
+                                for (idx in spreads.indices) {
+                                    val sp = spreads[idx]
+                                    val sx = baseVx + perpX * sp
+                                    val sz = baseVz + perpZ * sp
+                                    val nLen = sqrt(sx * sx + baseVy * baseVy + sz * sz).coerceAtLeast(0.1f)
+                                    val boltColor = if (idx % 2 == 0) 0xFF00F5D4.toInt() else 0xFF9D4EDD.toInt()
+                                    projectiles.add(
+                                        ProjectileEntity(
+                                            x = e.x + perpX * sp * 1.6f,
+                                            y = e.y + 1.55f * e.scale,
+                                            z = e.z + perpZ * sp * 1.6f,
+                                            vx = (sx / nLen) * 16.5f,
+                                            vy = (baseVy / nLen) * 16.5f,
+                                            vz = (sz / nLen) * 16.5f,
+                                            life = 2.8f,
+                                            damage = max(7, e.damage - (if (enraged) 2 else 4)),
+                                            color = boltColor,
+                                            fromPlayer = false,
+                                            size = 0.40f
+                                        )
+                                    )
+                                }
+                                if (dist <= 4.8f) {
+                                    // Gravity Shockwave slam pushback
+                                    val pushLen = dist.coerceAtLeast(0.4f)
+                                    playerVx += (dx / pushLen) * 7.5f
+                                    playerVy = max(playerVy, 6.2f)
+                                    playerVz += (dz / pushLen) * 7.5f
+                                }
+                                if (enraged && enemies.count { it.kind == MobKind.VOIDLING } < 2 && enemies.size < 16) {
+                                    enemies.add(
+                                        EnemyEntity(
+                                            x = e.x + perpX * 2.5f,
+                                            y = e.y,
+                                            z = e.z + perpZ * 2.5f,
+                                            kind = MobKind.VOIDLING,
+                                            name = "Voidling",
+                                            hp = 46, maxHp = 46,
+                                            damage = 8,
+                                            abilityTimer = 2.5f,
+                                            scale = 1.05f
+                                        )
+                                    )
+                                }
+                                spawnBlockParticles(e.x, e.y + 1.5f * e.scale, e.z, 0xFF00F5D4.toInt(), 10)
+                                audio.playBossRoar()
+                            } else if (e.kind == MobKind.VERITY_WARDEN && dist <= 20f) {
                                 e.abilityTimer = 3.5f
                                 val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
                                 projectiles.add(
@@ -1818,23 +2034,63 @@ class GameSimulation(
                                     )
                                 )
                                 audio.playBossRoar()
-                            } else if (
-                                e.isBoss ||
-                                e.kind == MobKind.BLAZE_SENTINEL ||
-                                e.kind == MobKind.SOLAR_SERAPH ||
-                                e.kind == MobKind.ENDER_POKEMON ||
-                                e.kind == MobKind.SULFUR_WRAITH ||
-                                e.kind == MobKind.GALE_SPARK ||
-                                e.kind == MobKind.CRYO_WRAITH ||
-                                e.kind == MobKind.FROST_SHADE ||
-                                e.kind == MobKind.TRIDENT_GUARD
-                            ) {
-                                e.abilityTimer = 4.2f
+                            } else if (e.kind == MobKind.VOIDLING && dist <= 18f) {
+                                // Phase blink + Void Pulse orb
+                                e.abilityTimer = 3.4f
+                                if (dist > 6f) {
+                                    val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
+                                    e.x += (dx / len) * 2.2f
+                                    e.z += (dz / len) * 2.2f
+                                }
                                 val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
                                 projectiles.add(
                                     ProjectileEntity(
-                                        x = e.x, y = e.y + 1.2f * e.scale, z = e.z,
-                                        vx = (dx / len) * 12f, vy = 0f, vz = (dz / len) * 12f,
+                                        x = e.x, y = e.y + 1.1f * e.scale, z = e.z,
+                                        vx = (dx / len) * 14f, vy = 0.05f, vz = (dz / len) * 14f,
+                                        life = 2.2f, damage = max(5, e.damage - 1), color = 0xFFE879F9.toInt(), fromPlayer = false
+                                    )
+                                )
+                                spawnBlockParticles(e.x, e.y + 1.0f, e.z, 0xFF9D4EDD.toInt(), 5)
+                            } else if (e.kind == MobKind.CRYSTHORN && dist <= 20f) {
+                                // Twin Resonant Crystal Shard volley
+                                e.abilityTimer = 3.6f
+                                val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
+                                val bx = dx / len
+                                val bz = dz / len
+                                val px = -bz
+                                val pz = bx
+                                for (sOff in floatArrayOf(-0.12f, 0.12f)) {
+                                    projectiles.add(
+                                        ProjectileEntity(
+                                            x = e.x, y = e.y + 1.25f * e.scale, z = e.z,
+                                            vx = (bx + px * sOff) * 13.5f, vy = 0f, vz = (bz + pz * sOff) * 13.5f,
+                                            life = 2.3f, damage = max(5, e.damage - 2), color = 0xFFC084FC.toInt(), fromPlayer = false
+                                        )
+                                    )
+                                }
+                            } else if (
+                                dist <= 20f && (
+                                    e.isBoss ||
+                                    e.kind == MobKind.LUMIFOX ||
+                                    e.kind == MobKind.MAGMOX ||
+                                    e.kind == MobKind.FLORABEAST ||
+                                    e.kind == MobKind.BLAZE_SENTINEL ||
+                                    e.kind == MobKind.SOLAR_SERAPH ||
+                                    e.kind == MobKind.SULFUR_WRAITH ||
+                                    e.kind == MobKind.GALE_SPARK ||
+                                    e.kind == MobKind.CRYO_WRAITH ||
+                                    e.kind == MobKind.FROST_SHADE ||
+                                    e.kind == MobKind.TRIDENT_GUARD
+                                )
+                            ) {
+                                e.abilityTimer = if (e.kind == MobKind.LUMIFOX) 3.1f else 4.0f
+                                val len = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
+                                projectiles.add(
+                                    ProjectileEntity(
+                                        x = e.x, y = e.y + 1.15f * e.scale, z = e.z,
+                                        vx = (dx / len) * 12.5f,
+                                        vy = if (e.kind == MobKind.MAGMOX) 0.8f else 0f,
+                                        vz = (dz / len) * 12.5f,
                                         life = 2.5f, damage = max(4, e.damage - 2), color = e.accentColor, fromPlayer = false
                                     )
                                 )
@@ -1844,12 +2100,19 @@ class GameSimulation(
                 }
             }
 
-            val gy = world.findSurfaceHeight(floor(e.x).toInt(), floor(e.z).toInt()) + 1f
-            if (e.y <= gy) {
-                e.y += (gy - e.y) * (dt * 9f).coerceIn(0f, 1f)
-                if (e.vy < 0f) e.vy = 0f
-            } else if (abs(e.vy) < 0.05f) {
-                e.y += (gy - e.y) * (dt * 6f).coerceIn(0f, 1f)
+            if (e.kind == MobKind.WITHER_BOSS) {
+                val groundBelow = world.findGroundHeightBelow(floor(e.x).toInt(), floor(e.y + 3f).toInt(), floor(e.z).toInt()) + 1f
+                val hoverTarget = groundBelow + 2.4f + sin(dayTime * 140f + e.x) * 0.35f
+                e.y += (hoverTarget - e.y) * (dt * 4.5f).coerceIn(0f, 1f)
+                e.vy = 0f
+            } else {
+                val gy = world.findGroundHeightBelow(floor(e.x).toInt(), floor(e.y + 2.2f).toInt(), floor(e.z).toInt()) + 1f
+                if (e.y <= gy) {
+                    e.y += (gy - e.y) * (dt * 9f).coerceIn(0f, 1f)
+                    if (e.vy < 0f) e.vy = 0f
+                } else if (abs(e.vy) < 0.05f) {
+                    e.y += (gy - e.y) * (dt * 6f).coerceIn(0f, 1f)
+                }
             }
         }
 
@@ -2077,5 +2340,84 @@ class GameSimulation(
                 }
             }
         }
+    }
+
+    private fun checkAncientCityExploration(dt: Float) {
+        if (world.planet.id != "earth") {
+            ancientCitySculkAccum = 0f
+            return
+        }
+        val px = floor(playerX).toInt()
+        val py = floor(playerY).toInt()
+        val pz = floor(playerZ).toInt()
+        if (!world.isInsideAncientCity(px, py, pz)) {
+            ancientCitySculkAccum = 0f
+            return
+        }
+        if (ancientCityWardenCooldown > 0f || enemies.any { it.kind == MobKind.VERITY_WARDEN }) return
+
+        val nearShriekerOrSensor = isNearBlock(BlockType.SCULK_SHRIEKER, 6) || isNearBlock(BlockType.SCULK_SENSOR, 5)
+        if (!nearShriekerOrSensor) return
+        val moving = abs(moveInputX) > 0.1f || abs(moveInputY) > 0.1f || jumpPressed || sprintMode
+        val rate = when {
+            sprintMode -> 1.8f
+            sneakMode -> 0.2f
+            moving -> 1.0f
+            else -> 0.35f
+        }
+        ancientCitySculkAccum += dt * rate
+        if (ancientCitySculkAccum >= 1.5f) {
+            ancientCitySculkAccum = 0f
+            triggerAncientCityWardenSpawn(brokeSculk = false)
+        }
+    }
+
+    private fun triggerAncientCityWardenSpawn(brokeSculk: Boolean): Boolean {
+        if (world.planet.id != "earth") return false
+        val px = floor(playerX).toInt()
+        val py = floor(playerY).toInt()
+        val pz = floor(playerZ).toInt()
+        if (!world.isInsideAncientCity(px, py, pz)) return false
+        if (ancientCityWardenCooldown > 0f && !brokeSculk) return false
+        if (enemies.any { it.kind == MobKind.VERITY_WARDEN }) return false
+
+        val spawnOffsetX = if (px > world.ancientCityCenterX) -5 else 5
+        val spawnX = (px + spawnOffsetX).coerceIn(
+            world.ancientCityCenterX - PlanetWorld.ANCIENT_CITY_RADIUS + 2,
+            world.ancientCityCenterX + PlanetWorld.ANCIENT_CITY_RADIUS - 2
+        )
+        val spawnZ = pz.coerceIn(
+            world.ancientCityCenterZ - PlanetWorld.ANCIENT_CITY_RADIUS + 2,
+            world.ancientCityCenterZ + PlanetWorld.ANCIENT_CITY_RADIUS - 2
+        )
+        val groundY = world.findGroundHeightBelow(spawnX, PlanetWorld.ANCIENT_CITY_FLOOR_Y + 4, spawnZ)
+        val sy = (groundY + 1).coerceIn(PlanetWorld.ANCIENT_CITY_FLOOR_Y + 1, PlanetWorld.ANCIENT_CITY_ROOF_Y - 3).toFloat()
+
+        enemies.add(
+            EnemyEntity(
+                x = spawnX + 0.5f,
+                y = sy,
+                z = spawnZ + 0.5f,
+                kind = MobKind.VERITY_WARDEN,
+                name = "Verity Warden",
+                hp = 260,
+                maxHp = 260,
+                damage = 9,
+                isBoss = true,
+                bossTitle = "Terror of the Deep Dark",
+                abilityName = "Sonic Boom",
+                abilityTimer = 2.5f,
+                primaryColor = 0xFF0A2E36.toInt(),
+                accentColor = 0xFF00F5D4.toInt(),
+                scale = 2.4f
+            )
+        )
+        spawnBlockParticles(spawnX + 0.5f, sy + 0.5f, spawnZ + 0.5f, 0xFF00F5D4.toInt(), 14)
+        audio.playBossRoar()
+        audio.setEnvironment(world.planet.orderIndex, true)
+        bossAbilityBanner = "Sculk Shrieker echoes — Verity Warden awakens!"
+        bossBannerTimer = 3.5f
+        ancientCityWardenCooldown = 25f
+        return true
     }
 }

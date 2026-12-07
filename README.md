@@ -2,7 +2,7 @@
 
 COSMO BLOCK is a cross-platform 3D voxel sandbox, survival, combat, and planetary exploration game built with:
 
-- **Shared Kotlin Multiplatform Core (`shared`)**: Procedural world & cave generator for 12 independent planets/dimensions, voxel chunk mesher, Minetest-style inventory & crafting, blast furnace, Redstone circuits, GTA-inspired arcade weapons & throwables, 20 original playable 3D characters (`CharacterCatalog` + `MobModelRenderer`), planetary bosses, Verity Warden, and 1,025 Ender Poké-Team companions.
+- **Shared Kotlin Multiplatform Core (`shared`)**: Procedural world & cave generator for 12 independent planets/dimensions, voxel chunk mesher, Minetest-style inventory & crafting, blast furnace, Redstone circuits, GTA-inspired arcade weapons & throwables, 20 original playable 3D characters + Create Your Own Character (`CharacterCatalog` + `CustomCharacter` + `MobModelRenderer`), planetary bosses, Verity Warden, Sun-only End Portal, and 6 original Cosmic Beasts in The End (`Lumifox`, `Voidling`, `Magmox`, `Crysthorn`, `Florabeast`, `Void Titan`).
 - **Android Client (`app`)**: Kotlin + Jetpack Compose + Material 3 + OpenGL ES 2.0 + Room v3 persistence + synthesized multi-world audio.
 - **Web Client (`web`)**: React + TypeScript + Tailwind CSS + WebGL2/WebGL renderer wired to the compiled `shared` KMP JS library (`web/src/vendor/cosmo-shared/`).
 - **Cloudflare Worker + D1 Backend (`web/worker`, `web/functions`, `web/migrations`)**: Account auth, PBKDF2 password hashing, sessions, commander profiles (characters + settings), and per-planet delta persistence.

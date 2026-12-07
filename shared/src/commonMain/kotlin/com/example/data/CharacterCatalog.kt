@@ -38,6 +38,7 @@ enum class CharacterAbilityType {
 }
 
 enum class CharacterAccessoryKind {
+    NONE,
     EXPLORER_PACK,
     ADVENTURER_CAPE,
     ASTRONAUT_HELMET,
@@ -523,7 +524,7 @@ object CharacterCatalog {
                 armWidth = 0.16f, armHeight = 0.50f, legWidth = 0.18f, legHeight = 0.48f,
                 accessory = CharacterAccessoryKind.MINI_BOT_ANTENNA
             ),
-            unlockCheck = { upgradeSum(it) >= 3 || "Ender Poké-Team Hunter" in it.unlockedAchievements },
+            unlockCheck = { upgradeSum(it) >= 3 || "Cosmic Beast Conqueror" in it.unlockedAchievements },
             progressProvider = { p ->
                 CharacterProgress(upgradeSum(p).coerceAtMost(3), 3, "Reach 3 total Upgrade Forge levels")
             }
@@ -574,7 +575,7 @@ object CharacterCatalog {
             ),
             unlockCheck = { "boss_end" in it.defeatedBosses },
             progressProvider = { p ->
-                CharacterProgress(if ("boss_end" in p.defeatedBosses) 1 else 0, 1, "Defeat Ender Sovereign in The End")
+                CharacterProgress(if ("boss_end" in p.defeatedBosses) 1 else 0, 1, "Defeat Void Titan in The End")
             }
         ),
         CharacterDef(
@@ -608,9 +609,54 @@ object CharacterCatalog {
 
     private val byId = characters.associateBy { it.id }
 
-    fun getById(id: String?): CharacterDef =
-        if (id != null) byId[id] ?: byId.getValue(DEFAULT_CHARACTER_ID)
+    fun buildCustomCharacterDef(config: CustomCharacterConfig = CustomCharacterConfig()): CharacterDef {
+        return CharacterDef(
+            id = CUSTOM_CHARACTER_ID,
+            order = 21,
+            name = config.name.ifBlank { "My Hero" },
+            title = "Custom Explorer",
+            bio = "Your personalized 3D cosmic explorer crafted with custom appearance, colors, and gear.",
+            category = CharacterCategory.EXPLORER,
+            rarity = CharacterRarity.LEGENDARY,
+            abilityName = "Versatile Spirit",
+            abilityDescription = "+10% movement speed and balanced cosmic survival readiness.",
+            abilityType = CharacterAbilityType.EXPLORATION_SPEED,
+            starterUnlocked = true,
+            hasActiveAbility = false,
+            model = CharacterModelSpec(
+                mobTileId = -1,
+                bodyTileId = -1,
+                primaryArgb = config.shirtColor,
+                secondaryArgb = config.pantsColor,
+                accentArgb = config.accentColor,
+                skinArgb = config.skinColor,
+                gloveArgb = config.bootColor,
+                sleeveArgb = config.shirtColor,
+                scale = 1.0f,
+                headScale = 1.0f,
+                torsoWidth = 0.50f,
+                torsoHeight = 0.72f,
+                torsoDepth = 0.28f,
+                armWidth = 0.20f,
+                armHeight = 0.68f,
+                legWidth = 0.22f,
+                legHeight = 0.70f,
+                accessory = config.accessory
+            ),
+            unlockCheck = { true },
+            progressProvider = { CharacterProgress(1, 1, "Created by You") }
+        )
+    }
+
+    fun getById(id: String?): CharacterDef = getById(id, null)
+
+    fun getById(id: String?, customConfig: CustomCharacterConfig?): CharacterDef {
+        if (id == CUSTOM_CHARACTER_ID) {
+            return buildCustomCharacterDef(customConfig ?: CustomCharacterConfig())
+        }
+        return if (id != null) byId[id] ?: byId.getValue(DEFAULT_CHARACTER_ID)
         else byId.getValue(DEFAULT_CHARACTER_ID)
+    }
 
     fun evaluateUnlockedCharacters(profile: CommanderProfile): List<String> {
         val unlocked = profile.unlockedCharacters.toMutableSet()
@@ -620,11 +666,12 @@ object CharacterCatalog {
                 unlocked.add(c.id)
             }
         }
-        // Keep canonical roster ordering
+        // Keep canonical 20-character roster ordering
         return characters.mapNotNull { if (it.id in unlocked) it.id else null }
     }
 
     fun normalizeSelectedCharacter(selectedId: String?, unlockedIds: List<String>): String {
+        if (selectedId == CUSTOM_CHARACTER_ID) return CUSTOM_CHARACTER_ID
         val cleanUnlocked = unlockedIds.ifEmpty { STARTER_IDS }
         return if (selectedId != null && selectedId in cleanUnlocked && byId.containsKey(selectedId)) {
             selectedId

@@ -72,6 +72,7 @@ data class CommanderProgressEntity(
     val thirdPersonCamera: Boolean,
     val selectedCharacterId: String = "alex_nova",
     val unlockedCharactersCsv: String = "alex_nova,luna_star",
+    val customCharacterEncoded: String = "",
     val graphicsQuality: String = "MEDIUM",
     val musicVolume: Float = 0.70f,
     val sfxVolume: Float = 0.85f,

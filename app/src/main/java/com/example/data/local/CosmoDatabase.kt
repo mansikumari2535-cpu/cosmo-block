@@ -16,7 +16,7 @@ import com.example.data.local.SavedWorldEntity
         PlanetDeltaEntity::class,
         SavedWorldEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class CosmoDatabase : RoomDatabase() {
@@ -47,6 +47,14 @@ abstract class CosmoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE commander_progress ADD COLUMN customCharacterEncoded TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: CosmoDatabase? = null
 
@@ -57,7 +65,7 @@ abstract class CosmoDatabase : RoomDatabase() {
                     CosmoDatabase::class.java,
                     "cosmo_block_vault.db"
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

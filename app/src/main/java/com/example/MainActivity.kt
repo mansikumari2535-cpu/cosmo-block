@@ -162,6 +162,7 @@ private fun CosmoAuthenticatedRoot(
             },
             onDeleteWorld = viewModel::deleteSavedWorld,
             onSelectCharacter = viewModel::selectCharacter,
+            onSaveCustomCharacter = viewModel::saveCustomCharacter,
             onSaveSettings = viewModel::updateSettings,
             onLogout = { onLogoutRequested(viewModel) }
         )

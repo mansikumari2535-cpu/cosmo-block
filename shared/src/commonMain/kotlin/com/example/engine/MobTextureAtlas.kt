@@ -107,8 +107,18 @@ object MobTextureAtlas {
                     else -> shade(0xFF0D2B36.toInt(), noise)
                 }
             }
-            7 -> if (py == 3 && (px == 2 || px == 5)) 0xFFE0AAFF.toInt()
-                 else shade(0xFF5A189A.toInt(), noise) // Ender Pokemon crystal sheen
+            7 -> {
+                // Lumifox - glowing gold & sky-cyan cosmic fox fur and bright starlight eyes
+                val earTip = py <= 1 && (px <= 1 || px >= 6)
+                val eye = py == 3 && (px == 1 || px == 6)
+                val blaze = py in 4..6 && px in 3..4
+                when {
+                    eye -> 0xFF38BDF8.toInt()
+                    earTip -> 0xFFE0F2FE.toInt()
+                    blaze -> 0xFFFEF08A.toInt()
+                    else -> shade(0xFFF59E0B.toInt(), noise)
+                }
+            }
             8 -> {
                 // Skeleton classic skull
                 val eyes = py == 3 && (px in 1..2 || px in 5..6)
@@ -154,6 +164,81 @@ object MobTextureAtlas {
             30 -> if (py in 3..4 && px in 2..5) 0xFF67E8F9.toInt() else shade(0xFF155E75.toInt(), noise) // Glacier Stalker (Uranus)
             31 -> if (py == 3 && (px == 2 || px == 5)) 0xFF00F5D4.toInt() else shade(0xFF1E3A8A.toInt(), noise) // Abyssal Drifter (Neptune)
             32 -> if (py in 2..4 && px in 2..5) 0xFF00F5D4.toInt() else shade(0xFF1D4ED8.toInt(), noise) // Trident Guard (Neptune)
+            33 -> {
+                // Wither Boss Ribcage Body (charred obsidian bone ribs + dark core)
+                val rib = (py == 1 || py == 3 || py == 5) && px in 1..6
+                val spine = px in 3..4
+                when {
+                    rib || spine -> shade(0xFF3F3D46.toInt(), noise)
+                    else -> shade(0xFF151318.toInt(), noise)
+                }
+            }
+            34 -> {
+                // Wither Boss Skull Face (glowing cyan-white eyes + grim bone teeth)
+                val eyeL = py == 3 && px in 1..2
+                val eyeR = py == 3 && px in 5..6
+                val teeth = py == 6 && px in 2..5 && px % 2 == 0
+                when {
+                    eyeL || eyeR -> 0xFFE0FFFF.toInt()
+                    teeth -> 0xFF9CA3AF.toInt()
+                    else -> shade(0xFF1D1A21.toInt(), noise)
+                }
+            }
+            35 -> {
+                // Voidling - sleek obsidian carapace with glowing violet-magenta eyes
+                val eyeL = py == 3 && px in 1..2
+                val eyeR = py == 3 && px in 5..6
+                val rune = (px == 3 || px == 4) && py == 5
+                when {
+                    eyeL || eyeR -> 0xFFE879F9.toInt()
+                    rune -> 0xFF9D4EDD.toInt()
+                    else -> shade(0xFF1E132F.toInt(), noise)
+                }
+            }
+            36 -> {
+                // Magmox - cracked charcoal-obsidian hide with glowing molten magma veins & amber eyes
+                val eye = py == 3 && (px in 1..2 || px in 5..6)
+                val crack = (px + py * 2) % 5 == 0 || (py == 5 && px in 2..5)
+                when {
+                    eye -> 0xFFFFEA00.toInt()
+                    crack -> 0xFFFF5E00.toInt()
+                    else -> shade(0xFF3A1A14.toInt(), noise)
+                }
+            }
+            37 -> {
+                // Crysthorn - faceted prism-cyan armor & amethyst crystal facets
+                val eye = py == 3 && (px == 2 || px == 5)
+                val facet = (px + py) % 3 == 0
+                when {
+                    eye -> 0xFFFFFFFF.toInt()
+                    facet -> 0xFFC084FC.toInt()
+                    else -> shade(0xFF06B6D4.toInt(), noise)
+                }
+            }
+            38 -> {
+                // Florabeast - bioluminescent emerald bark with neon blossom eyes & petals
+                val eye = py == 3 && (px == 2 || px == 5)
+                val petal = py <= 1 && px in 2..5
+                val spore = py == 6 && px in 2..5
+                when {
+                    eye -> 0xFFFDE047.toInt()
+                    petal -> 0xFFF472B6.toInt()
+                    spore -> 0xFF34D399.toInt()
+                    else -> shade(0xFF15803D.toInt(), noise)
+                }
+            }
+            39 -> {
+                // Void Titan (Final Boss) - colossal obsidian crown armor, tri-optic cyan-violet gaze & core
+                val triEye = (py == 3 && (px in 1..2 || px in 5..6)) || (py == 2 && px in 3..4)
+                val jaw = py == 6 && px in 2..5 && px % 2 == 0
+                val trim = (px == 0 || px == 7) && py <= 4
+                when {
+                    triEye -> 0xFF00F5D4.toInt()
+                    trim -> 0xFF9D4EDD.toInt()
+                    jaw -> 0xFFE0AAFF.toInt()
+                    else -> shade(0xFF140D26.toInt(), noise)
+                }
+            }
             40 -> when { // 1. Alex Nova - Spiky brown hair, bright cyan explorer eyes, headset mic
                 py <= 1 || (py == 2 && (px == 0 || px == 7)) -> shade(0xFF4A2C1D.toInt(), noise)
                 py == 3 && (px == 1 || px == 2 || px == 5 || px == 6) -> if (px == 2 || px == 5) 0xFF06B6D4.toInt() else 0xFFFFFFFF.toInt()

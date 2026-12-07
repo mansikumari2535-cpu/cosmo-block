@@ -10,10 +10,14 @@ import com.example.colorGreen
 import com.example.colorRed
 import com.example.data.ArmorSlot
 import com.example.data.BlockType
+import com.example.data.CUSTOM_CHARACTER_ID
+import com.example.data.CharacterAccessoryKind
 import com.example.data.CharacterCatalog
 import com.example.data.CommanderProfile
 import com.example.data.CraftingRecipe
-import com.example.data.EnderPokemonPokedex
+import com.example.data.CustomCharacterConfig
+import com.example.data.CustomFaceStyle
+import com.example.data.CustomHairStyle
 import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.InventorySlot
@@ -190,23 +194,37 @@ object CosmoWebBridge {
         return sb.toString()
     }
 
-    fun searchPokemonJson(query: String, limit: Int): String {
-        val list = EnderPokemonPokedex.search(query).take(limit.coerceIn(1, 200))
-        val sb = StringBuilder(4096)
-        sb.append("[")
-        list.forEachIndexed { idx, sp ->
-            if (idx > 0) sb.append(',')
-            sb.append("{")
-            sb.append("\"dex\":${sp.dexNumber},")
-            sb.append("\"formatted\":\"${sp.formattedDex}\",")
-            sb.append("\"name\":\"${escapeJson(sp.name)}\",")
-            sb.append("\"typeBadge\":\"${escapeJson(sp.typeBadge)}\",")
-            sb.append("\"primaryHex\":\"${argbToCssHex(sp.primaryColor)}\",")
-            sb.append("\"accentHex\":\"${argbToCssHex(sp.accentColor)}\",")
-            sb.append("\"move\":\"${escapeJson(sp.signatureMove)}\"")
-            sb.append("}")
+    fun getCustomCharacterPresetsJson(): String {
+        val sb = StringBuilder(2048)
+        fun appendPresets(key: String, list: List<Pair<String, Int>>) {
+            sb.append("\"$key\":[")
+            list.forEachIndexed { idx, (label, argb) ->
+                if (idx > 0) sb.append(',')
+                sb.append("{\"label\":\"${escapeJson(label)}\",\"hex\":\"${argbToCssHex(argb)}\",\"argb\":$argb}")
+            }
+            sb.append("]")
         }
-        sb.append("]")
+        sb.append("{")
+        appendPresets("skinPresets", CustomCharacterConfig.skinPresets); sb.append(',')
+        appendPresets("hairPresets", CustomCharacterConfig.hairPresets); sb.append(',')
+        appendPresets("eyePresets", CustomCharacterConfig.eyePresets); sb.append(',')
+        appendPresets("outfitPresets", CustomCharacterConfig.outfitPresets); sb.append(',')
+        sb.append("\"hairStyles\":[")
+        CustomHairStyle.entries.forEachIndexed { idx, s ->
+            if (idx > 0) sb.append(',')
+            sb.append("{\"id\":\"${s.id}\",\"label\":\"${escapeJson(s.label)}\"}")
+        }
+        sb.append("],\"faceStyles\":[")
+        CustomFaceStyle.entries.forEachIndexed { idx, f ->
+            if (idx > 0) sb.append(',')
+            sb.append("{\"id\":\"${f.id}\",\"label\":\"${escapeJson(f.label)}\"}")
+        }
+        sb.append("],\"accessories\":[")
+        CustomCharacterConfig.selectableAccessories.forEachIndexed { idx, (acc, label) ->
+            if (idx > 0) sb.append(',')
+            sb.append("{\"id\":\"${acc.name}\",\"label\":\"${escapeJson(label)}\"}")
+        }
+        sb.append("]}")
         return sb.toString()
     }
 
@@ -298,13 +316,15 @@ object CosmoWebBridge {
         characterId: String,
         animTimeSec: Float,
         animMode: String,
-        yawRad: Float
+        yawRad: Float,
+        customEncoded: String = ""
     ): FloatArray {
         val mode = when (animMode.uppercase()) {
             "WALK", "RUN", "JUMP", "INTERACT", "IDLE" -> animMode.uppercase()
             else -> "IDLE"
         }
-        val parts = MobModelRenderer.buildCharacterPreviewParts(characterId, animTimeSec, mode, yawRad)
+        val customConfig = if (customEncoded.isNotBlank()) CustomCharacterConfig.decode(customEncoded) else null
+        val parts = MobModelRenderer.buildCharacterPreviewParts(characterId, animTimeSec, mode, yawRad, customConfig)
         val out = FloatArray(parts.size * 20)
         parts.forEachIndexed { idx, p ->
             val off = idx * 20
@@ -399,7 +419,11 @@ class WebGameSession(
             }
             val bosses = p.defeatedBosses.toMutableSet()
             if (isBoss) {
-                bosses.add(world.planet.boss.id)
+                if ("NETHER_STAR" in loot) {
+                    bosses.add("boss_wither")
+                } else {
+                    bosses.add(world.planet.boss.id)
+                }
             }
             p = awardXpAndCheckMissions(p.copy(defeatedBosses = bosses.toList()), xpReward)
             profile = p
@@ -422,13 +446,31 @@ class WebGameSession(
             uiEventCallback("profileChanged", getProfileJson())
         }
 
-        override fun onPokemonDefeated(dexNumber: Int) {
-            val sp = EnderPokemonPokedex.getByDex(dexNumber)
-            val updated = awardXpAndCheckMissions(profile, 85L)
-            profile = updated
+        override fun onWitherBossDefeated() {
+            var p = profile
+            val achievements = p.unlockedAchievements.toMutableSet()
+            achievements.add("Withering Heights")
+            p = awardXpAndCheckMissions(p.copy(unlockedAchievements = achievements.toList()), 0L)
+            profile = p
             profileDirty = true
-            uiEventCallback("toast", "Defeated ${sp.formattedDex} Ender ${sp.name}!")
+            uiEventCallback("toast", "The Wither defeated! Claimed the Nether Star!")
             uiEventCallback("profileChanged", getProfileJson())
+        }
+
+        override fun onActivateEndPortal() {
+            if (!GameSimulation.isEndPortalPlanetAllowed(world.planet.id)) {
+                uiEventCallback("toast", "End Portal only activates on The Sun!")
+                return
+            }
+            var p = profile
+            val unlocked = p.unlockedPlanets.toMutableSet()
+            unlocked.add("end")
+            p = p.copy(unlockedPlanets = unlocked.toList())
+            profile = p
+            profileDirty = true
+            uiEventCallback("toast", "Sun End Portal ignited! Entering The End...")
+            uiEventCallback("profileChanged", getProfileJson())
+            uiEventCallback("activateEndPortal", "end")
         }
 
         override fun onPlayerDamaged(newHealth: Int, died: Boolean) {
@@ -543,7 +585,8 @@ class WebGameSession(
         musicVolume: Float = 0.70f,
         sfxVolume: Float = 0.85f,
         lookSensitivity: Float = 1.0f,
-        touchControlsEnabled: Boolean = true
+        touchControlsEnabled: Boolean = true,
+        customCharacterEncoded: String = ""
     ) {
         val slots = com.example.data.ProfileCodec.decodeSlots(slotsEncoded, CommanderProfile.TOTAL_SLOTS)
         val chest = com.example.data.ProfileCodec.decodeSlots(chestEncoded, CommanderProfile.CHEST_SLOTS)
@@ -588,6 +631,7 @@ class WebGameSession(
             furnaceUpgradeLevel = furnaceUpgrade.coerceIn(0, 5),
             selectedCharacterId = normalizedCharId,
             unlockedCharacters = decodedUnlockedChars,
+            customCharacterEncoded = customCharacterEncoded,
             graphicsQuality = graphicsQuality.ifBlank { "MEDIUM" },
             musicVolume = musicVolume.coerceIn(0f, 1f),
             sfxVolume = sfxVolume.coerceIn(0f, 1f),
@@ -865,8 +909,9 @@ class WebGameSession(
         val bobY = sin(simulation.walkAnim) * 0.024f
         val itemId = simulation.heldItemId
 
-        val armStyle = MobModelRenderer.firstPersonArmStyle(simulation.selectedCharacterId, simulation.suitColor)
-        val charSkin = CharacterCatalog.getById(simulation.selectedCharacterId).model.skinArgb
+        val customCfg = profile.customCharacterConfig()
+        val armStyle = MobModelRenderer.firstPersonArmStyle(simulation.selectedCharacterId, simulation.suitColor, customCfg)
+        val charSkin = CharacterCatalog.getById(simulation.selectedCharacterId, customCfg).model.skinArgb
         val cloakMix = if (simulation.phantomCloakTimer > 0f) 0.45f else 0f
         fun tintCloak(base: Float, glow: Float): Float = base * (1f - cloakMix) + glow * cloakMix
 
@@ -1113,9 +1158,10 @@ class WebGameSession(
     }
 
     fun selectCharacter(characterId: String): Boolean {
-        val def = CharacterCatalog.getById(characterId)
+        val customCfg = profile.customCharacterConfig()
+        val def = CharacterCatalog.getById(characterId, customCfg)
         val isCreative = profile.gameMode == GameMode.CREATIVE.name
-        val unlocked = isCreative || def.starterUnlocked || def.id in profile.unlockedCharacters
+        val unlocked = isCreative || def.id == CUSTOM_CHARACTER_ID || def.starterUnlocked || def.id in profile.unlockedCharacters
         if (!unlocked) {
             uiEventCallback("toast", "Locked: ${def.progressProvider(profile).requirementLabel}")
             return false
@@ -1138,6 +1184,30 @@ class WebGameSession(
         uiEventCallback("toast", "Selected ${def.name} - ${def.title}")
         uiEventCallback("profileChanged", getProfileJson())
         return true
+    }
+
+    fun saveCustomCharacter(encoded: String, selectNow: Boolean) {
+        val canonical = CustomCharacterConfig.decode(encoded).encode()
+        val nextUnlocked = (profile.unlockedCharacters + CUSTOM_CHARACTER_ID).distinct()
+        val nextSel = if (selectNow) CUSTOM_CHARACTER_ID else profile.selectedCharacterId
+        val nextMaxHp = profile.copy(
+            selectedCharacterId = nextSel,
+            unlockedCharacters = nextUnlocked,
+            customCharacterEncoded = canonical
+        ).effectiveMaxHealth()
+        profile = profile.copy(
+            selectedCharacterId = nextSel,
+            unlockedCharacters = nextUnlocked,
+            customCharacterEncoded = canonical,
+            maxHealth = nextMaxHp,
+            health = profile.health.coerceIn(1L, nextMaxHp)
+        )
+        applyProfileToSimulation()
+        audioSink.playLevelUp()
+        profileDirty = true
+        val customName = CustomCharacterConfig.decode(canonical).name
+        uiEventCallback("toast", if (selectNow) "Saved & Equipped $customName!" else "Saved Custom Character: $customName")
+        uiEventCallback("profileChanged", getProfileJson())
     }
 
     fun updateSettings(
@@ -1182,6 +1252,7 @@ class WebGameSession(
             unlockedPlanets = freshUnlockedPlanets,
             selectedCharacterId = profile.selectedCharacterId,
             unlockedCharacters = preservedChars,
+            customCharacterEncoded = profile.customCharacterEncoded,
             graphicsQuality = profile.graphicsQuality,
             musicEnabled = profile.musicEnabled,
             sfxEnabled = profile.sfxEnabled,
@@ -1542,7 +1613,7 @@ class WebGameSession(
         val unlocked = p.unlockedPlanets.toMutableSet()
         when (recipe.unlockPlanetUnlockId) {
             "nether_moon" -> unlocked.addAll(listOf("nether", "moon", "mercury", "venus", "mars"))
-            "end_outer" -> unlocked.addAll(listOf("jupiter", "saturn", "uranus", "neptune", "end"))
+            "end_outer" -> unlocked.addAll(listOf("jupiter", "saturn", "uranus", "neptune"))
             "sun" -> unlocked.add("sun")
         }
         p = p.copy(unlockedPlanets = unlocked.toList())
@@ -1830,6 +1901,10 @@ class WebGameSession(
     fun canTravelToPlanet(planetId: String): Boolean {
         val p = profile
         val isCreative = p.gameMode == GameMode.CREATIVE.name
+        if (planetId == "end" && world.planet.id != "sun" && world.planet.id != "end") {
+            uiEventCallback("toast", "End Portal only activates on The Sun! Warp to The Sun first.")
+            return false
+        }
         if (!isCreative && planetId !in p.unlockedPlanets) {
             val target = GameCatalog.getPlanet(planetId)
             uiEventCallback("toast", "Locked! Craft ${GameCatalog.getItem(target.unlockKeyItemId ?: "")?.name ?: "Portal Key"} first.")
@@ -1852,7 +1927,10 @@ class WebGameSession(
 
     fun summonBoss() { simulation.summonPlanetaryBoss() }
     fun summonVerityWarden() { simulation.summonVerityWarden() }
-    fun summonEnderPokemon(dexNumber: Int) { simulation.summonEnderPokemonMember(dexNumber) }
+    fun summonCosmicBeast(kindName: String) {
+        val kind = MobKind.entries.firstOrNull { it.name.equals(kindName, ignoreCase = true) } ?: MobKind.LUMIFOX
+        simulation.summonCosmicBeast(kind)
+    }
 
     fun isProfileDirty(): Boolean = profileDirty
     fun isWorldDirty(): Boolean = worldDirty
@@ -1903,6 +1981,7 @@ class WebGameSession(
         sb.append("\"furnaceUpgrade\":${p.furnaceUpgradeLevel},")
         sb.append("\"selectedCharacterId\":\"${escapeJson(p.activeCharacter().id)}\",")
         sb.append("\"unlockedCharactersCsv\":\"${escapeJson(com.example.data.ProfileCodec.encodeCsv(p.unlockedCharacters))}\",")
+        sb.append("\"customCharacterEncoded\":\"${escapeJson(p.customCharacterEncoded)}\",")
         sb.append("\"graphicsQuality\":\"${escapeJson(p.graphicsQuality)}\",")
         sb.append("\"musicVolume\":${p.musicVolume},")
         sb.append("\"sfxVolume\":${p.sfxVolume},")
@@ -1918,6 +1997,7 @@ class WebGameSession(
         val suit = GameCatalog.getItem(p.equippedSuitId)
         val maxHp = p.effectiveMaxHealth().toInt().coerceIn(20, 48)
         simulation.profile = p
+        simulation.selectedCharacterId = p.selectedCharacterId
         simulation.gameMode = if (p.gameMode == GameMode.CREATIVE.name) GameMode.CREATIVE else GameMode.SURVIVAL
         simulation.maxHealth = maxHp
         simulation.health = p.health.toInt().coerceIn(1, maxHp)

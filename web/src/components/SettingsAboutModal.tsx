@@ -219,10 +219,10 @@ export const AboutModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
         </p>
         <div className="rounded-xl border border-[#24325C] bg-[#111A36] p-3 space-y-1.5">
           <p className="font-bold text-cyan-300">HIGHLIGHTS</p>
-          <p>• 20 original playable 3D characters with passive perks & active abilities (Key [K] or ABILITY button).</p>
+          <p>• 20 original playable 3D characters + Create Your Own 3D Character (Key [K] or ABILITY button).</p>
           <p>• Minetest-inspired hotbar, 9×4 inventory grid, 2×2 & 3×3 crafting, Blast Furnace, Chest & Upgrade Forge.</p>
           <p>• Arcade energy blasters, reloads [R], physics-arc throwable bottles & stones [X], Redstone circuits & NPCs.</p>
-          <p>• 1,025 Ender Poké-Team companions + Verity Warden cosmic boss encounter.</p>
+          <p>• 6 original Cosmic Beasts in The End (Lumifox, Voidling, Magmox, Crysthorn, Florabeast, Void Titan) + Verity Warden.</p>
         </div>
         <div className="rounded-xl border border-[#24325C] bg-[#111A36] p-3 space-y-1">
           <p className="font-bold text-amber-300">CONTROLS</p>

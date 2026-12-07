@@ -177,6 +177,7 @@ export interface CommanderProfileApi {
   selectedHotbarIndex?: number;
   selectedCharacterId?: string;
   unlockedCharactersCsv?: string;
+  customCharacterEncoded?: string;
   graphicsQuality?: GraphicsQuality;
   musicVolume?: number;
   sfxVolume?: number;
@@ -267,14 +268,115 @@ export interface AtmosphereState {
   fogDensity: number;
 }
 
-export interface PokemonEntry {
-  dex: number;
-  formatted: string;
+export const CUSTOM_CHARACTER_ID = 'custom_player';
+
+export interface CustomColorPreset {
+  label: string;
+  hex: string;
+  argb: number;
+}
+
+export interface CustomOptionPreset {
+  id: string;
+  label: string;
+}
+
+export interface CustomCharacterPresets {
+  skinPresets: CustomColorPreset[];
+  hairPresets: CustomColorPreset[];
+  eyePresets: CustomColorPreset[];
+  outfitPresets: CustomColorPreset[];
+  hairStyles: CustomOptionPreset[];
+  faceStyles: CustomOptionPreset[];
+  accessories: CustomOptionPreset[];
+}
+
+export interface CustomCharacterConfig {
   name: string;
-  typeBadge: string;
-  primaryHex: string;
+  skinHex: string;
+  hairStyle: string;
+  hairHex: string;
+  faceStyle: string;
+  eyeHex: string;
+  shirtHex: string;
+  pantsHex: string;
+  bootHex: string;
   accentHex: string;
-  move: string;
+  accessory: string;
+}
+
+export const DEFAULT_CUSTOM_CHARACTER: CustomCharacterConfig = {
+  name: 'My Hero',
+  skinHex: '#e2b592',
+  hairStyle: 'SPIKY',
+  hairHex: '#3e2723',
+  faceStyle: 'HEROIC',
+  eyeHex: '#38bdf8',
+  shirtHex: '#2563eb',
+  pantsHex: '#1e293b',
+  bootHex: '#0f172a',
+  accentHex: '#00f5d4',
+  accessory: 'NONE',
+};
+
+function sanitizeCustomName(raw: string): string {
+  const cleaned = raw.trim().replace(/[|=\r\n]/g, '').slice(0, 24);
+  return cleaned || 'My Hero';
+}
+
+function toArgbHex(hex: string, fallback: string): string {
+  const cleaned = (hex || '').trim().replace(/^#/, '').replace(/^0x/i, '');
+  const six = cleaned.length === 8 ? cleaned.slice(2) : cleaned.length === 6 ? cleaned : fallback.replace(/^#/, '');
+  return `FF${six.toUpperCase()}`;
+}
+
+function fromEncodedHex(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  const cleaned = raw.trim().replace(/^#/, '').replace(/^0x/i, '');
+  if (/^[0-9a-fA-F]{8}$/.test(cleaned)) return `#${cleaned.slice(2).toLowerCase()}`;
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) return `#${cleaned.toLowerCase()}`;
+  return fallback;
+}
+
+export function encodeCustomCharacterConfig(cfg: CustomCharacterConfig): string {
+  const cleanName = sanitizeCustomName(cfg.name);
+  return [
+    `n=${cleanName}`,
+    `sk=${toArgbHex(cfg.skinHex, DEFAULT_CUSTOM_CHARACTER.skinHex)}`,
+    `hs=${cfg.hairStyle || DEFAULT_CUSTOM_CHARACTER.hairStyle}`,
+    `hc=${toArgbHex(cfg.hairHex, DEFAULT_CUSTOM_CHARACTER.hairHex)}`,
+    `fs=${cfg.faceStyle || DEFAULT_CUSTOM_CHARACTER.faceStyle}`,
+    `ec=${toArgbHex(cfg.eyeHex, DEFAULT_CUSTOM_CHARACTER.eyeHex)}`,
+    `sh=${toArgbHex(cfg.shirtHex, DEFAULT_CUSTOM_CHARACTER.shirtHex)}`,
+    `pa=${toArgbHex(cfg.pantsHex, DEFAULT_CUSTOM_CHARACTER.pantsHex)}`,
+    `bo=${toArgbHex(cfg.bootHex, DEFAULT_CUSTOM_CHARACTER.bootHex)}`,
+    `ac=${toArgbHex(cfg.accentHex, DEFAULT_CUSTOM_CHARACTER.accentHex)}`,
+    `ax=${cfg.accessory || DEFAULT_CUSTOM_CHARACTER.accessory}`,
+  ].join('|');
+}
+
+export function decodeCustomCharacterConfig(raw?: string | null): CustomCharacterConfig {
+  if (!raw || !raw.trim()) return { ...DEFAULT_CUSTOM_CHARACTER };
+  const map = new Map<string, string>();
+  for (const part of raw.split('|')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && eq < part.length - 1) {
+      map.set(part.slice(0, eq), part.slice(eq + 1));
+    }
+  }
+  return {
+    name: sanitizeCustomName(map.get('n') || DEFAULT_CUSTOM_CHARACTER.name),
+    skinHex: fromEncodedHex(map.get('sk'), DEFAULT_CUSTOM_CHARACTER.skinHex),
+    hairStyle: map.get('hs') || DEFAULT_CUSTOM_CHARACTER.hairStyle,
+    hairHex: fromEncodedHex(map.get('hc'), DEFAULT_CUSTOM_CHARACTER.hairHex),
+    faceStyle: map.get('fs') || DEFAULT_CUSTOM_CHARACTER.faceStyle,
+    eyeHex: fromEncodedHex(map.get('ec'), DEFAULT_CUSTOM_CHARACTER.eyeHex),
+    shirtHex: fromEncodedHex(map.get('sh'), DEFAULT_CUSTOM_CHARACTER.shirtHex),
+    pantsHex: fromEncodedHex(map.get('pa'), DEFAULT_CUSTOM_CHARACTER.pantsHex),
+    bootHex: fromEncodedHex(map.get('bo'), DEFAULT_CUSTOM_CHARACTER.bootHex),
+    accentHex: fromEncodedHex(map.get('ac'), DEFAULT_CUSTOM_CHARACTER.accentHex),
+    accessory: map.get('ax') || DEFAULT_CUSTOM_CHARACTER.accessory,
+  };
 }
 
 export function decodeSlotsString(encoded: string, expectedSize: number): InventorySlot[] {

@@ -59,6 +59,7 @@ interface ProfileRow {
   furnace_upgrade: number;
   selected_character_id?: string;
   unlocked_characters_csv?: string;
+  custom_character_encoded?: string;
   graphics_quality?: string;
   music_volume?: number;
   sfx_volume?: number;
@@ -123,6 +124,7 @@ const CHARACTER_IDS = new Set([
   'cipher',
   'phantom',
   'zenith',
+  'custom_player',
 ]);
 const SESSION_COOKIE_NAME = 'cosmo_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -363,6 +365,7 @@ function profileRowToApi(row: ProfileRow) {
     furnaceUpgrade: row.furnace_upgrade,
     selectedCharacterId: row.selected_character_id || 'alex_nova',
     unlockedCharactersCsv: row.unlocked_characters_csv || DEFAULT_UNLOCKED_CHARACTERS,
+    customCharacterEncoded: (row.custom_character_encoded || '').slice(0, 512),
     graphicsQuality:
       row.graphics_quality === 'LOW' || row.graphics_quality === 'HIGH' ? row.graphics_quality : 'MEDIUM',
     musicVolume: typeof row.music_volume === 'number' ? row.music_volume : 0.7,
@@ -372,7 +375,31 @@ function profileRowToApi(row: ProfileRow) {
   };
 }
 
+let customCharacterColumnEnsured = false;
+
+async function ensureCustomCharacterColumn(db: D1Database): Promise<void> {
+  if (customCharacterColumnEnsured) return;
+  try {
+    const info = await db.prepare('PRAGMA table_info(commander_profiles)').all<{ name: string }>();
+    const hasCol = (info.results || []).some((col) => col.name === 'custom_character_encoded');
+    if (!hasCol) {
+      await db
+        .prepare("ALTER TABLE commander_profiles ADD COLUMN custom_character_encoded TEXT NOT NULL DEFAULT ''")
+        .run();
+    }
+    customCharacterColumnEnsured = true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('duplicate column')) {
+      customCharacterColumnEnsured = true;
+    } else {
+      throw err;
+    }
+  }
+}
+
 async function ensureDefaultProfile(db: D1Database, accountId: number, username: string): Promise<ProfileRow> {
+  await ensureCustomCharacterColumn(db);
   const existing = await db.prepare('SELECT * FROM commander_profiles WHERE account_id = ?')
     .bind(accountId)
     .first<ProfileRow>();
@@ -387,9 +414,9 @@ async function ensureDefaultProfile(db: D1Database, accountId: number, username:
       slots_encoded, chest_encoded, furnace_in_encoded, furnace_fuel_encoded, furnace_out_encoded,
       music_enabled, sfx_enabled, third_person_camera,
       pickaxe_upgrade, weapon_upgrade, armor_upgrade, suit_upgrade, furnace_upgrade,
-      selected_character_id, unlocked_characters_csv, graphics_quality, music_volume, sfx_volume, look_sensitivity, touch_controls_enabled,
+      selected_character_id, unlocked_characters_csv, custom_character_encoded, graphics_quality, music_volume, sfx_volume, look_sensitivity, touch_controls_enabled,
       updated_at_ms
-    ) VALUES (?, ?, 'SURVIVAL', 'earth', 'suit_basic', 'tool_wood_pick', 0, 1, 20, 20, 20, '', '', '', '', 'earth', '', '', '', ?, '', '', '', '', 1, 1, 0, 0, 0, 0, 0, 0, 'alex_nova', ?, 'MEDIUM', 0.70, 0.85, 1.0, 1, ?)`
+    ) VALUES (?, ?, 'SURVIVAL', 'earth', 'suit_basic', 'tool_wood_pick', 0, 1, 20, 20, 20, '', '', '', '', 'earth', '', '', '', ?, '', '', '', '', 1, 1, 0, 0, 0, 0, 0, 0, 'alex_nova', ?, '', 'MEDIUM', 0.70, 0.85, 1.0, 1, ?)`
   )
     .bind(accountId, username, DEFAULT_SLOTS, DEFAULT_UNLOCKED_CHARACTERS, now)
     .run();
@@ -714,6 +741,7 @@ export async function handleApiRequest(request: CfRequest, env: Env): Promise<Cf
           : 'earth';
         const rawCharId = str('selectedCharacterId', 'alex_nova', 32);
         const selectedCharId = CHARACTER_IDS.has(rawCharId) ? rawCharId : 'alex_nova';
+        const customCharacterEncoded = str('customCharacterEncoded', '', 512).replace(/[\r\n\0]/g, '');
         const rawQuality = str('graphicsQuality', 'MEDIUM', 16).toUpperCase();
         const graphicsQuality = rawQuality === 'LOW' || rawQuality === 'HIGH' ? rawQuality : 'MEDIUM';
 
@@ -726,7 +754,7 @@ export async function handleApiRequest(request: CfRequest, env: Env): Promise<Cf
             slots_encoded = ?, chest_encoded = ?, furnace_in_encoded = ?, furnace_fuel_encoded = ?, furnace_out_encoded = ?,
             music_enabled = ?, sfx_enabled = ?, third_person_camera = ?,
             pickaxe_upgrade = ?, weapon_upgrade = ?, armor_upgrade = ?, suit_upgrade = ?, furnace_upgrade = ?,
-            selected_character_id = ?, unlocked_characters_csv = ?, graphics_quality = ?,
+            selected_character_id = ?, unlocked_characters_csv = ?, custom_character_encoded = ?, graphics_quality = ?,
             music_volume = ?, sfx_volume = ?, look_sensitivity = ?, touch_controls_enabled = ?,
             updated_at_ms = ?
           WHERE account_id = ?`
@@ -765,6 +793,7 @@ export async function handleApiRequest(request: CfRequest, env: Env): Promise<Cf
             intVal('furnaceUpgrade', 0, 0, 5),
             selectedCharId,
             str('unlockedCharactersCsv', DEFAULT_UNLOCKED_CHARACTERS, 1024),
+            customCharacterEncoded,
             graphicsQuality,
             floatVal('musicVolume', 0.7, 0, 1),
             floatVal('sfxVolume', 0.85, 0, 1),

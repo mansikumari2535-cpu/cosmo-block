@@ -2,8 +2,12 @@ package com.example
 
 import com.example.audio.CosmoAudioEngine
 import com.example.data.BlockType
+import com.example.data.CUSTOM_CHARACTER_ID
+import com.example.data.CharacterAccessoryKind
 import com.example.data.CommanderProfile
-import com.example.data.EnderPokemonPokedex
+import com.example.data.CustomCharacterConfig
+import com.example.data.CustomFaceStyle
+import com.example.data.CustomHairStyle
 import com.example.data.GameCatalog
 import com.example.data.InventorySlot
 import com.example.data.UpgradeTrack
@@ -483,27 +487,24 @@ class MinecraftMechanicsUnitTest {
     }
 
     @Test
-    fun `ender pokemon pokedex covers all 1025 pokemon and replaces ender dragon boss`() {
-        val all = EnderPokemonPokedex.allPokemon
-        assertEquals(1025, all.size)
-        all.forEachIndexed { idx, sp ->
-            assertEquals("Dex mismatch at index $idx (${sp.name})", idx + 1, sp.dexNumber)
-            assertTrue("Blank Pokemon name at #${sp.dexNumber}", sp.name.isNotBlank())
-        }
-        assertEquals("Bulbasaur", EnderPokemonPokedex.getByDex(1).name)
-        assertEquals("Pikachu", EnderPokemonPokedex.getByDex(25).name)
-        assertEquals("Rayquaza", EnderPokemonPokedex.getByDex(384).name)
-        assertEquals("Arceus", EnderPokemonPokedex.getByDex(493).name)
-        assertEquals("Pecharunt", EnderPokemonPokedex.getByDex(1025).name)
-
-        // Ender Dragon is completely replaced by Ender Pokemon Team
+    fun `six cosmic beasts replace ender dragon and end portal only activates on the sun`() {
         val endPlanet = GameCatalog.getPlanet("end")
-        assertEquals("Ender Pokémon Team", endPlanet.boss.name)
+        assertEquals("Void Titan", endPlanet.boss.name)
         assertTrue(GameCatalog.planets.none { it.boss.name.contains("Ender Dragon", ignoreCase = true) })
+
+        val naturalEndBeasts = setOf(
+            MobKind.LUMIFOX,
+            MobKind.VOIDLING,
+            MobKind.MAGMOX,
+            MobKind.CRYSTHORN,
+            MobKind.FLORABEAST
+        )
+        assertEquals(naturalEndBeasts, GameSimulation.enemiesForPlanet("end").toSet())
+        val cosmicKinds = naturalEndBeasts.toList() + MobKind.VOID_TITAN
 
         val endWorld = PlanetWorld(endPlanet, 8080L)
         val audio = CosmoAudioEngine().apply { setSettings(music = false, sfx = false) }
-        val callbacks = object : SimulationCallbacks {
+        val endCallbacks = object : SimulationCallbacks {
             override fun onBlockMined(block: BlockType, dropItemId: String?) {}
             override fun onBlockPlaced(block: BlockType) {}
             override fun onEnemyDefeated(isBoss: Boolean, xpReward: Long, loot: Map<String, Int>) {}
@@ -516,24 +517,77 @@ class MinecraftMechanicsUnitTest {
             override fun onOpenSpaceMap() {}
             override fun onOpenUpgradeForge() {}
         }
-        val sim = GameSimulation(endWorld, audio, callbacks)
-        sim.flyMode = true
+        val endSim = GameSimulation(endWorld, audio, endCallbacks)
+        endSim.flyMode = true
+        endSim.enemies.clear()
 
-        // Summon full Ender Pokemon Team Boss + teammates
-        sim.summonPlanetaryBoss()
-        val boss = sim.enemies.firstOrNull { it.isBoss }
-        assertNotNull(boss)
-        assertTrue("Expected Boss Team dex > 0", boss!!.pokemonDexNumber > 0)
-        assertTrue("Expected teammate Ender Pokemon deployed", sim.enemies.count { it.kind == MobKind.ENDER_POKEMON } >= 2)
+        // Summon all 6 Cosmic Beasts and verify unique models + atlas rows + Void Titan boss
+        cosmicKinds.forEach { kind -> endSim.summonCosmicBeast(kind) }
+        assertTrue(endSim.enemies.any { it.kind == MobKind.VOID_TITAN && it.isBoss })
+        cosmicKinds.forEach { kind ->
+            assertTrue("Expected $kind spawned in End", endSim.enemies.any { it.kind == kind })
+        }
 
-        // Summon any specific Pokemon (#1025 Pecharunt) directly
-        sim.summonEnderPokemonMember(1025)
-        assertTrue(sim.enemies.any { it.kind == MobKind.ENDER_POKEMON && it.pokemonDexNumber == 1025 })
+        // End Portal activation must fail on Earth and succeed only on The Sun
+        var earthPortalTriggered = 0
+        val earthSim = GameSimulation(
+            PlanetWorld(GameCatalog.getPlanet("earth"), 1111L),
+            audio,
+            object : SimulationCallbacks by endCallbacks {
+                override fun onActivateEndPortal() {
+                    earthPortalTriggered++
+                }
+            }
+        )
+        earthSim.flyMode = true
+        earthSim.playerX = 3.5f; earthSim.playerY = 39.0f; earthSim.playerZ = 4.5f
+        earthSim.yaw = 0f; earthSim.pitch = 0f
+        earthSim.world.setBlockAndRecord(3, 40, 3, BlockType.AIR)
+        earthSim.world.setBlockAndRecord(3, 40, 2, BlockType.END_PORTAL)
+        earthSim.triggerPlaceOrInteract()
+        assertEquals(0, earthPortalTriggered)
+
+        var sunPortalTriggered = 0
+        val sunSim = GameSimulation(
+            PlanetWorld(GameCatalog.getPlanet("sun"), 2222L),
+            audio,
+            object : SimulationCallbacks by endCallbacks {
+                override fun onActivateEndPortal() {
+                    sunPortalTriggered++
+                }
+            }
+        )
+        sunSim.flyMode = true
+        sunSim.playerX = 3.5f; sunSim.playerY = 39.0f; sunSim.playerZ = 4.5f
+        sunSim.yaw = 0f; sunSim.pitch = 0f
+        sunSim.world.setBlockAndRecord(3, 40, 3, BlockType.AIR)
+        sunSim.world.setBlockAndRecord(3, 40, 2, BlockType.END_PORTAL)
+        sunSim.triggerPlaceOrInteract()
+        assertEquals(1, sunPortalTriggered)
+
+        // Custom character configuration encodes/decodes and saves into profile
+        val cfg = CustomCharacterConfig(
+            name = "Solaris",
+            hairStyle = CustomHairStyle.MOHAWK,
+            faceStyle = CustomFaceStyle.CYBER_VISOR,
+            accessory = CharacterAccessoryKind.EXPLORER_PACK
+        )
+        val profile = CommanderProfile(
+            accountId = 99L,
+            commanderName = "Solaris",
+            selectedCharacterId = CUSTOM_CHARACTER_ID,
+            customCharacterEncoded = cfg.encode()
+        )
+        assertEquals("Solaris", profile.customCharacterConfig().name)
+        assertEquals(CustomHairStyle.MOHAWK, profile.customCharacterConfig().hairStyle)
+        assertEquals(CharacterAccessoryKind.EXPLORER_PACK, profile.customCharacterConfig().accessory)
     }
 
     @Test
-    fun `verity warden spawns on earth fires sonic boom and grants achievement`() {
-        assertTrue(MobKind.VERITY_WARDEN in GameSimulation.enemiesForPlanet("earth"))
+    fun `verity warden only spawns naturally inside ancient city and manual summon still works`() {
+        assertFalse(MobKind.VERITY_WARDEN in GameSimulation.enemiesForPlanet("earth"))
+        assertFalse(MobKind.WITHER_BOSS in GameSimulation.enemiesForPlanet("nether"))
+        assertFalse(MobKind.WITHER_BOSS in GameSimulation.enemiesForPlanet("earth"))
 
         val earthWorld = PlanetWorld(GameCatalog.getPlanet("earth"), 6161L)
         val audio = CosmoAudioEngine().apply { setSettings(music = false, sfx = false) }

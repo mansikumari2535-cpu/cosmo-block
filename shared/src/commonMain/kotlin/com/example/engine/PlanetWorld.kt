@@ -18,8 +18,29 @@ class PlanetWorld(
         const val CHUNK_SIZE = 16
         const val CHUNK_HEIGHT = 128
         const val ACTIVE_CHUNK_RADIUS = 5
+        const val ANCIENT_CITY_FLOOR_Y = 10
+        const val ANCIENT_CITY_ROOF_Y = 23
+        const val ANCIENT_CITY_RADIUS = 18
         fun chunkKey(cx: Int, cz: Int): Long = (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
         fun deltaKey(wx: Int, wy: Int, wz: Int): String = "${wx}_${wy}_${wz}"
+    }
+
+    val ancientCityCenterX: Int = 40 + ((abs(seed) % 3L).toInt() * 8)
+    val ancientCityCenterZ: Int = 36 + (((abs(seed) / 3L) % 3L).toInt() * 8)
+
+    fun isAncientCityColumn(wx: Int, wz: Int): Boolean {
+        if (planet.id != "earth") return false
+        return abs(wx - ancientCityCenterX) <= ANCIENT_CITY_RADIUS &&
+            abs(wz - ancientCityCenterZ) <= ANCIENT_CITY_RADIUS
+    }
+
+    fun isInsideAncientCity(wx: Int, wy: Int, wz: Int): Boolean {
+        return isAncientCityColumn(wx, wz) && wy in (ANCIENT_CITY_FLOOR_Y - 1)..(ANCIENT_CITY_ROOF_Y + 1)
+    }
+
+    fun getBiomeAt(wx: Int, wy: Int, wz: Int): BiomeType {
+        if (isInsideAncientCity(wx, wy, wz)) return BiomeType.DEEP_DARK
+        return getBiomeAt(wx, wz)
     }
 
     val deltas: MutableMap<String, Long> = createPlatformConcurrentMap<String, Long>().apply {
@@ -108,7 +129,15 @@ class PlanetWorld(
                 }
             }
             "nether" -> BiomeType.NETHER_WASTES
-            "end" -> BiomeType.END_BARRENS
+            "end" -> {
+                val zone = VoxelNoise.value2D(wx * 0.014f, wz * 0.014f, seed + 2027L)
+                when {
+                    zone < 0.30f -> BiomeType.VOID_CRYSTAL_SANCTUARY
+                    zone < 0.58f -> BiomeType.LUMINOUS_FLORA_GROVE
+                    zone < 0.80f -> BiomeType.ABYSSAL_OBSIDIAN_SPIRES
+                    else -> BiomeType.END_BARRENS
+                }
+            }
             "moon" -> BiomeType.LUNAR_CRATERS
             "mercury" -> BiomeType.MERCURY_BASALT_PLAINS
             "venus" -> BiomeType.VENUS_SULFUR_SEAS
@@ -192,12 +221,31 @@ class PlanetWorld(
                             chunk.setBlock(x, height + 1, z, BlockType.MERCURY_BASALT.id)
                             chunk.setBlock(x, height + 2, z, BlockType.SUNFIRE_QUARTZ.id)
                         }
+                        "end" -> when {
+                            biome == BiomeType.VOID_CRYSTAL_SANCTUARY && featureRoll % 53 == 0 -> {
+                                val h = 2 + (featureRoll % 3)
+                                for (cy in 1..h) chunk.setBlock(x, height + cy, z, BlockType.VOID_CRYSTAL.id)
+                            }
+                            biome == BiomeType.LUMINOUS_FLORA_GROVE && featureRoll % 37 == 0 -> {
+                                chunk.setBlock(x, height + 1, z, BlockType.LUMINOUS_FLORA.id)
+                                if (featureRoll % 2 == 0) chunk.setBlock(x, height + 2, z, BlockType.LUMINOUS_FLORA.id)
+                            }
+                            biome == BiomeType.ABYSSAL_OBSIDIAN_SPIRES && featureRoll % 73 == 0 -> {
+                                val h = 4 + (featureRoll % 5)
+                                for (cy in 1..h) chunk.setBlock(x, height + cy, z, BlockType.OBSIDIAN.id)
+                                chunk.setBlock(x, height + h + 1, z, BlockType.GLOWSTONE.id)
+                            }
+                            featureRoll % 109 == 0 -> {
+                                for (cy in 1..3) chunk.setBlock(x, height + cy, z, BlockType.ABYSSAL_SPIRES.id)
+                            }
+                        }
                     }
                 }
             }
         }
 
         generateStructuresAndStarterPads(chunk, cx, cz)
+        generateAncientCityStructure(chunk, cx, cz)
         applySavedDeltasForChunk(chunk, cx, cz)
         dirtyChunks[chunkKey(cx, cz)] = true
         return chunk
@@ -212,23 +260,46 @@ class PlanetWorld(
                     biome == BiomeType.DESERT -> BlockType.SAND
                     else -> BlockType.GRASS
                 }
+                "nether" -> {
+                    val soulVal = VoxelNoise.fbm2D(wx * 0.032f, wz * 0.032f, seed + 1701L, octaves = 2)
+                    when {
+                        soulVal > 0.65f -> BlockType.SOUL_SAND
+                        soulVal > 0.56f -> BlockType.SOUL_SOIL
+                        else -> planet.surfaceBlock
+                    }
+                }
                 "venus" -> if (surfaceY <= 25) BlockType.VENUS_BASALT else BlockType.ACID_CLOUDSTONE
                 "saturn" -> if (surfaceY >= 46) BlockType.RING_ICE else BlockType.SATURN_GOLDSTONE
                 "uranus" -> if (surfaceY >= 45) BlockType.METHANE_CRYSTAL else BlockType.URANUS_ICE
                 "neptune" -> if (surfaceY <= 28) BlockType.ICE else BlockType.NEPTUNE_SLATE
+                "end" -> when (biome) {
+                    BiomeType.VOID_CRYSTAL_SANCTUARY -> if (surfaceY >= 40) BlockType.VOID_CRYSTAL else BlockType.ABYSSAL_SPIRES
+                    BiomeType.LUMINOUS_FLORA_GROVE -> if (surfaceY % 3 == 0) BlockType.LUMINOUS_FLORA else BlockType.END_STONE
+                    BiomeType.ABYSSAL_OBSIDIAN_SPIRES -> BlockType.ABYSSAL_SPIRES
+                    else -> BlockType.END_STONE
+                }
                 else -> planet.surfaceBlock
             }
         }
         if (y > surfaceY - 3) {
             return when (planet.id) {
                 "earth" -> if (biome == BiomeType.DESERT || surfaceY <= 34) BlockType.SAND else BlockType.DIRT
+                "nether" -> {
+                    val soulVal = VoxelNoise.fbm2D(wx * 0.032f, wz * 0.032f, seed + 1701L, octaves = 2)
+                    when {
+                        soulVal > 0.65f -> BlockType.SOUL_SAND
+                        soulVal > 0.56f -> BlockType.SOUL_SOIL
+                        else -> planet.fillBlock
+                    }
+                }
                 else -> planet.fillBlock
             }
         }
 
-        // Cave carving
+        // Cave carving (keep Ancient City shell intact so surface & cavern ceiling don't collapse)
         val cave = VoxelNoise.fbm2D((wx + y * 2) * 0.06f, (wz - y * 2) * 0.06f, seed + 901L, octaves = 2)
-        if (y in 4..(surfaceY - 5) && cave > 0.77f) {
+        val protectedAncientShell = isAncientCityColumn(wx, wz) && y in (ANCIENT_CITY_FLOOR_Y - 2)..(ANCIENT_CITY_ROOF_Y + 3)
+        if (!protectedAncientShell && y in 4..(surfaceY - 5) && cave > 0.77f) {
             return BlockType.AIR
         }
 
@@ -246,13 +317,21 @@ class PlanetWorld(
                 y < 16 -> BlockType.DEEPSLATE
                 else -> BlockType.STONE
             }
-            "nether" -> when {
-                oreHash % 29 == 0 -> BlockType.GLOWSTONE
-                oreHash % 41 == 0 -> BlockType.GOLD_ORE
-                else -> BlockType.NETHERRACK
+            "nether" -> {
+                val soulVal = VoxelNoise.fbm2D(wx * 0.032f, wz * 0.032f, seed + 1701L, octaves = 2)
+                when {
+                    y >= surfaceY - 5 && soulVal > 0.65f -> BlockType.SOUL_SAND
+                    y >= surfaceY - 5 && soulVal > 0.56f -> BlockType.SOUL_SOIL
+                    oreHash % 29 == 0 -> BlockType.GLOWSTONE
+                    oreHash % 41 == 0 -> BlockType.GOLD_ORE
+                    oreHash % 47 == 0 -> BlockType.SOUL_SAND
+                    else -> BlockType.NETHERRACK
+                }
             }
             "end" -> when {
-                oreHash % 37 == 0 -> BlockType.OBSIDIAN
+                oreHash % 31 == 0 -> BlockType.VOID_CRYSTAL
+                oreHash % 41 == 0 -> BlockType.ABYSSAL_SPIRES
+                oreHash % 53 == 0 -> BlockType.OBSIDIAN
                 else -> BlockType.END_STONE
             }
             "moon" -> when {
@@ -426,7 +505,7 @@ class PlanetWorld(
                 "uranus" -> BlockType.METHANE_CRYSTAL
                 "neptune" -> BlockType.TRIDENTITE_ORE
                 "nether" -> BlockType.GLOWSTONE
-                "end" -> BlockType.OBSIDIAN
+                "end" -> BlockType.VOID_CRYSTAL
                 "sun" -> BlockType.SOLAR_CORE
                 else -> BlockType.GLOWSTONE
             }
@@ -434,6 +513,157 @@ class PlanetWorld(
                 putWorld(bx, baseY + 1, bz, beaconBlock)
                 putWorld(bx, baseY + 2, bz, beaconBlock)
             }
+            if (planet.id == "end") {
+                putWorld(4, baseY + 1, 0, BlockType.LUMINOUS_FLORA)
+                putWorld(-4, baseY + 1, 0, BlockType.ABYSSAL_SPIRES)
+            }
+        }
+    }
+
+    private fun generateAncientCityStructure(chunk: ChunkData, cx: Int, cz: Int) {
+        if (planet.id != "earth") return
+        val startX = cx * CHUNK_SIZE
+        val endX = startX + CHUNK_SIZE - 1
+        val startZ = cz * CHUNK_SIZE
+        val endZ = startZ + CHUNK_SIZE - 1
+
+        val cityMinX = ancientCityCenterX - ANCIENT_CITY_RADIUS
+        val cityMaxX = ancientCityCenterX + ANCIENT_CITY_RADIUS
+        val cityMinZ = ancientCityCenterZ - ANCIENT_CITY_RADIUS
+        val cityMaxZ = ancientCityCenterZ + ANCIENT_CITY_RADIUS
+        if (endX < cityMinX || startX > cityMaxX || endZ < cityMinZ || startZ > cityMaxZ) return
+
+        val floorY = ANCIENT_CITY_FLOOR_Y
+        val roofY = ANCIENT_CITY_ROOF_Y
+
+        fun setCityBlock(wx: Int, wy: Int, wz: Int, block: BlockType, light: Int = 8) {
+            val lx = wx - startX
+            val lz = wz - startZ
+            if (lx in 0 until CHUNK_SIZE && lz in 0 until CHUNK_SIZE && wy in 1 until CHUNK_HEIGHT - 1) {
+                chunk.setBlock(lx, wy, lz, block.id)
+                chunk.setLight(lx, wy, lz, light)
+            }
+        }
+
+        val overlapMinX = maxOf(startX, cityMinX)
+        val overlapMaxX = minOf(endX, cityMaxX)
+        val overlapMinZ = maxOf(startZ, cityMinZ)
+        val overlapMaxZ = minOf(endZ, cityMaxZ)
+
+        for (wx in overlapMinX..overlapMaxX) {
+            val dx = wx - ancientCityCenterX
+            for (wz in overlapMinZ..overlapMaxZ) {
+                val dz = wz - ancientCityCenterZ
+                val adx = abs(dx)
+                val adz = abs(dz)
+                val onWall = adx == ANCIENT_CITY_RADIUS || adz == ANCIENT_CITY_RADIUS
+                val isTunnelMouth = onWall && ((adx <= 1) || (adz <= 1))
+                val isMainPath = adx <= 2 || adz <= 2
+                val sculkNoise = VoxelNoise.fbm2D(wx * 0.14f, wz * 0.14f, seed + 4409L, octaves = 2)
+
+                // Reinforced Deepslate / Deepslate Brick subfloor
+                setCityBlock(wx, floorY - 1, wz, BlockType.DEEPSLATE, 6)
+
+                // Floor & Sculk infestation carpet
+                val floorBlock = when {
+                    onWall -> BlockType.DEEPSLATE_BRICKS
+                    isMainPath && (adx == 2 || adz == 2) -> BlockType.REINFORCED_DEEPSLATE
+                    isMainPath -> BlockType.DEEPSLATE_BRICKS
+                    sculkNoise > 0.58f -> BlockType.SCULK
+                    sculkNoise > 0.49f -> BlockType.SCULK_VEIN
+                    else -> BlockType.DEEPSLATE_BRICKS
+                }
+                setCityBlock(wx, floorY, wz, floorBlock, 9)
+
+                // Carve interior cavern + walls + vaulted roof
+                for (wy in (floorY + 1) until roofY) {
+                    val block = when {
+                        isTunnelMouth && wy in (floorY + 1)..(floorY + 3) -> BlockType.AIR
+                        onWall -> if ((wy + wx + wz) % 7 == 0) BlockType.SCULK_VEIN else BlockType.DEEPSLATE_BRICKS
+                        else -> BlockType.AIR
+                    }
+                    setCityBlock(wx, wy, wz, block, 8)
+                }
+                setCityBlock(wx, roofY, wz, if (sculkNoise > 0.62f) BlockType.SCULK else BlockType.DEEPSLATE_BRICKS, 6)
+                setCityBlock(wx, roofY + 1, wz, BlockType.DEEPSLATE, 5)
+
+                // Structural vaulted pillars in quadrants with Soul Lanterns
+                val isPillar = (adx in setOf(7, 13) && adz in setOf(7, 13))
+                if (isPillar) {
+                    for (wy in (floorY + 1) until roofY) {
+                        setCityBlock(wx, wy, wz, BlockType.DEEPSLATE_BRICKS, 9)
+                    }
+                    setCityBlock(wx, floorY + 3, wz, BlockType.SOUL_LANTERN, 14)
+                    setCityBlock(wx, floorY + 7, wz, BlockType.SOUL_LANTERN, 14)
+                }
+
+                // Scattered Sculk Catalysts, Sensors & Shriekers across outer plazas
+                if (!onWall && !isMainPath && !isPillar && (adx > 4 || adz > 4)) {
+                    val h = hashCoord(wx, wz, seed + 8811L)
+                    when {
+                        h % 47 == 0 && adx % 2 == 0 -> {
+                            setCityBlock(wx, floorY, wz, BlockType.SCULK, 9)
+                            setCityBlock(wx, floorY + 1, wz, BlockType.SCULK_SHRIEKER, 12)
+                        }
+                        h % 31 == 0 -> {
+                            setCityBlock(wx, floorY, wz, BlockType.SCULK, 9)
+                            setCityBlock(wx, floorY + 1, wz, BlockType.SCULK_SENSOR, 11)
+                        }
+                        h % 23 == 0 -> {
+                            setCityBlock(wx, floorY, wz, BlockType.SCULK, 9)
+                            setCityBlock(wx, floorY + 1, wz, BlockType.SCULK_CATALYST, 11)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Central Reinforced Deepslate Warden Statue Archway + Soul Lanterns + Guaranteed Shriekers/Sensors
+        for (dx in -4..4) {
+            for (dz in -4..4) {
+                val wx = ancientCityCenterX + dx
+                val wz = ancientCityCenterZ + dz
+                if (abs(dx) == 4 && abs(dz) == 4) {
+                    setCityBlock(wx, floorY + 1, wz, BlockType.DEEPSLATE_BRICKS, 11)
+                    setCityBlock(wx, floorY + 2, wz, BlockType.SOUL_LANTERN, 15)
+                }
+            }
+        }
+        // Monument frame at dz = -3, width dx in -3..3, height floorY+1 .. floorY+7
+        for (dx in -3..3) {
+            val wx = ancientCityCenterX + dx
+            val wz = ancientCityCenterZ - 3
+            setCityBlock(wx, floorY + 1, wz, BlockType.REINFORCED_DEEPSLATE, 12)
+            setCityBlock(wx, floorY + 7, wz, BlockType.REINFORCED_DEEPSLATE, 12)
+            if (abs(dx) == 3) {
+                for (wy in (floorY + 2)..(floorY + 6)) {
+                    setCityBlock(wx, wy, wz, BlockType.REINFORCED_DEEPSLATE, 12)
+                }
+            }
+        }
+        setCityBlock(ancientCityCenterX, floorY + 8, ancientCityCenterZ - 3, BlockType.SOUL_LANTERN, 15)
+
+        // Guaranteed Sculk Shriekers, Sensors, Catalysts & Ancient Loot Chests
+        val guarantees = listOf(
+            Triple(-2, 1, 2) to BlockType.SCULK_SHRIEKER,
+            Triple(2, 1, 2) to BlockType.SCULK_SHRIEKER,
+            Triple(0, 1, -2) to BlockType.SCULK_SHRIEKER,
+            Triple(-3, 1, -1) to BlockType.SCULK_SENSOR,
+            Triple(3, 1, -1) to BlockType.SCULK_SENSOR,
+            Triple(0, 1, 4) to BlockType.SCULK_SENSOR,
+            Triple(-2, 1, -1) to BlockType.SCULK_CATALYST,
+            Triple(2, 1, -1) to BlockType.SCULK_CATALYST,
+            Triple(-10, 1, 10) to BlockType.STORAGE_CHEST,
+            Triple(10, 1, -10) to BlockType.STORAGE_CHEST,
+            Triple(10, 1, 10) to BlockType.SCULK_SHRIEKER,
+            Triple(-10, 1, -10) to BlockType.SCULK_SENSOR
+        )
+        for ((offset, block) in guarantees) {
+            val wx = ancientCityCenterX + offset.first
+            val wy = floorY + offset.second
+            val wz = ancientCityCenterZ + offset.third
+            setCityBlock(wx, floorY, wz, BlockType.SCULK, 10)
+            setCityBlock(wx, wy, wz, block, 13)
         }
     }
 
@@ -510,5 +740,14 @@ class PlanetWorld(
             if (b.solid) return y
         }
         return 37
+    }
+
+    fun findGroundHeightBelow(wx: Int, startY: Int, wz: Int): Int {
+        val cappedStart = startY.coerceIn(1, CHUNK_HEIGHT - 2)
+        for (y in cappedStart downTo 1) {
+            val b = getBlock(wx, y, wz)
+            if (b.solid) return y
+        }
+        return findSurfaceHeight(wx, wz)
     }
 }

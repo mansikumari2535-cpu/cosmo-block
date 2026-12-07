@@ -1,9 +1,10 @@
 import { CosmoWebBridge } from 'cosmo-shared';
-import type { CharacterDef, GameCatalogData, PokemonEntry } from '../types/cosmo';
+import type { CharacterDef, CustomCharacterPresets, GameCatalogData } from '../types/cosmo';
 
 const bridge = CosmoWebBridge.getInstance();
 let cachedCatalog: GameCatalogData | null = null;
 let cachedCharacters: CharacterDef[] | null = null;
+let cachedCustomPresets: CustomCharacterPresets | null = null;
 
 export function getSharedCatalog(): GameCatalogData {
   if (!cachedCatalog) {
@@ -19,13 +20,21 @@ export function getCharactersCatalog(): CharacterDef[] {
   return cachedCharacters;
 }
 
+export function getCustomCharacterPresets(): CustomCharacterPresets {
+  if (!cachedCustomPresets) {
+    cachedCustomPresets = JSON.parse(bridge.getCustomCharacterPresetsJson()) as CustomCharacterPresets;
+  }
+  return cachedCustomPresets;
+}
+
 export function getCharacterPreviewParts(
   characterId: string,
   animTimeSec: number,
   animMode: string,
-  yawRad: number
+  yawRad: number,
+  customEncoded = ''
 ): Float32Array {
-  return bridge.getCharacterPreviewParts(characterId, animTimeSec, animMode, yawRad);
+  return bridge.getCharacterPreviewParts(characterId, animTimeSec, animMode, yawRad, customEncoded);
 }
 
 export function getMobAtlasData(): { size: number; rgba: Uint8Array } {
@@ -35,10 +44,6 @@ export function getMobAtlasData(): { size: number; rgba: Uint8Array } {
     size,
     rgba: new Uint8Array(signed.buffer, signed.byteOffset, signed.byteLength),
   };
-}
-
-export function searchEnderPokemon(query: string, limit = 80): PokemonEntry[] {
-  return JSON.parse(bridge.searchPokemonJson(query, limit)) as PokemonEntry[];
 }
 
 export { bridge as cosmoBridge };

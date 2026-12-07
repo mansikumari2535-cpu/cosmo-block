@@ -121,6 +121,20 @@ export const App: React.FC = () => {
     [profile]
   );
 
+  const handleSaveCustomCharacter = useCallback(
+    async (encoded: string, selectNow: boolean) => {
+      if (!profile) return;
+      const next: CommanderProfileApi = {
+        ...profile,
+        customCharacterEncoded: encoded,
+        selectedCharacterId: selectNow ? 'custom_player' : profile.selectedCharacterId || 'alex_nova',
+      };
+      setProfile(next);
+      await cosmoApi.saveProfile(next).catch(() => {});
+    },
+    [profile]
+  );
+
   const handleSaveSettings = useCallback(
     async (settings: {
       graphicsQuality: GraphicsQuality;
@@ -335,6 +349,7 @@ export const App: React.FC = () => {
       onCreateWorld={(input) => void handleCreateWorld(input)}
       onDeleteWorld={(wId) => void handleDeleteWorld(wId)}
       onSelectCharacter={(cid) => void handleSelectCharacter(cid)}
+      onSaveCustomCharacter={(encoded, selectNow) => void handleSaveCustomCharacter(encoded, selectNow)}
       onSaveSettings={(s) => void handleSaveSettings(s)}
       onLogout={() => void handleLogout()}
     />

@@ -1,7 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { getCharactersCatalog, getSharedCatalog } from '../bridge/sharedBridge';
-import type { CommanderProfileApi, GraphicsQuality, SavedWorldMeta } from '../types/cosmo';
+import {
+  CUSTOM_CHARACTER_ID,
+  decodeCustomCharacterConfig,
+  type CommanderProfileApi,
+  type GraphicsQuality,
+  type SavedWorldMeta,
+} from '../types/cosmo';
 import { CharacterSelectModal } from './CharacterSelectModal';
 
 type MenuTab = 'START_GAME' | 'SETTINGS' | 'ABOUT';
@@ -21,6 +27,7 @@ interface MainMenuProps {
   }) => void;
   onDeleteWorld: (worldId: string) => void;
   onSelectCharacter: (characterId: string) => void;
+  onSaveCustomCharacter: (encoded: string, selectNow: boolean) => void;
   onSaveSettings: (settings: {
     graphicsQuality: GraphicsQuality;
     musicVolume: number;
@@ -167,6 +174,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onCreateWorld,
   onDeleteWorld,
   onSelectCharacter,
+  onSaveCustomCharacter,
   onSaveSettings,
   onLogout,
 }) => {
@@ -223,10 +231,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     () => catalog.planets.find((p) => p.id === (selectedWorld.activePlanetId || profile.activePlanetId)) || catalog.planets[0],
     [catalog.planets, selectedWorld.activePlanetId, profile.activePlanetId]
   );
-  const activeCharacter = useMemo(
-    () => characters.find((c) => c.id === (profile.selectedCharacterId || 'alex_nova')) || characters[0],
-    [characters, profile.selectedCharacterId]
-  );
+  const activeCharacter = useMemo(() => {
+    if (profile.selectedCharacterId === CUSTOM_CHARACTER_ID) {
+      const cfg = decodeCustomCharacterConfig(profile.customCharacterEncoded);
+      return { id: CUSTOM_CHARACTER_ID, name: `${cfg.name} (Custom)` };
+    }
+    return characters.find((c) => c.id === (profile.selectedCharacterId || 'alex_nova')) || characters[0];
+  }, [characters, profile.selectedCharacterId, profile.customCharacterEncoded]);
 
   const unlockedPlanets = useMemo(
     () => (profile.unlockedPlanetsCsv || 'earth').split(',').map((s) => s.trim()).filter(Boolean),
@@ -604,10 +615,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </p>
                 <div className="space-y-1 border border-[#0B0D10] bg-[#141619] p-3 text-xs text-[#C4CDD8]">
                   <p className="font-semibold text-white">Highlights</p>
-                  <p>• {characters.length} unique playable 3D characters with distinct voxel models & abilities</p>
+                  <p>• {characters.length} unique playable 3D characters + Create Your Own 3D Character</p>
                   <p>• Independent world seeds, terrain generation, biomes, ores & boss encounters per planet</p>
                   <p>• Crafting tables, blast furnaces, chests, Upgrade Forge & Redstone automation</p>
-                  <p>• Energy blasters, throwable bottles & stones, Verity Warden & 1,025 Ender Poké-Team</p>
+                  <p>• Energy blasters, throwable bottles & stones, Verity Warden & 6 End Cosmic Beasts</p>
                 </div>
                 <div className="border border-[#0B0D10] bg-[#141619] p-3 text-xs text-[#C4CDD8]">
                   <p className="font-semibold text-white">Controls</p>
@@ -702,7 +713,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   className="h-10 w-full border border-[#0B0D10] bg-[#141619] px-2 text-xs text-white outline-none"
                 >
                   {catalog.planets
-                    .filter((p) => newWorldMode === 'CREATIVE' || p.id === 'earth' || unlockedPlanets.includes(p.id))
+                    .filter(
+                      (p) =>
+                        p.id !== 'end' &&
+                        (newWorldMode === 'CREATIVE' || p.id === 'earth' || unlockedPlanets.includes(p.id))
+                    )
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
@@ -807,7 +822,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
             <div className="cosmo-scroll flex-1 space-y-2 overflow-y-auto pr-1">
               {catalog.planets.map((p) => {
-                const isUnlocked = selectedMode === 'CREATIVE' || unlockedPlanets.includes(p.id);
+                const sunBlockedEnd = p.id === 'end' && profile.activePlanetId !== 'sun' && profile.activePlanetId !== 'end';
+                const isUnlocked = !sunBlockedEnd && (selectedMode === 'CREATIVE' || unlockedPlanets.includes(p.id));
                 return (
                   <div
                     key={p.id}
@@ -816,11 +832,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-white">{p.name}</p>
                       <p className="text-xs text-[#C4CDD8]">{p.description}</p>
+                      {sunBlockedEnd && (
+                        <p className="mt-0.5 text-[11px] font-semibold text-amber-300">
+                          Sun Required — Activate an End Portal on The Sun to travel here.
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
                       disabled={!isUnlocked}
                       onClick={() => {
+                        if (sunBlockedEnd) return;
                         setShowWorldMap(false);
                         onPlayWorld(selectedWorld.worldId, selectedMode, p.id);
                       }}
@@ -830,7 +852,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           : 'cursor-not-allowed bg-[#25282D] text-[#6E7782]'
                       }`}
                     >
-                      {isUnlocked ? 'Open' : 'Locked'}
+                      {sunBlockedEnd ? 'Sun Only' : isUnlocked ? 'Open' : 'Locked'}
                     </button>
                   </div>
                 );
@@ -844,6 +866,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         <CharacterSelectModal
           profile={profile}
           onSelectCharacter={onSelectCharacter}
+          onSaveCustomCharacter={onSaveCustomCharacter}
           onClose={() => setShowCharacters(false)}
         />
       )}

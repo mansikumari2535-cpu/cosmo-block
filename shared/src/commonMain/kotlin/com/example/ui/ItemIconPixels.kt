@@ -441,6 +441,24 @@ object ItemIconPixels {
                 }
                 px(7, 7, 0xFFFFFFFF.toInt()); px(8, 8, 0xFFFFFFFF.toInt())
             }
+            item.id == "NETHER_STAR" -> {
+                // Radiant 4-point Nether Star sprite with cyan-white core & violet aura outline
+                for (x in 1..14) for (y in 1..14) {
+                    val dx = abs(x - 7.5f)
+                    val dy = abs(y - 7.5f)
+                    val starDist = (dx + dy * 0.42f).coerceAtMost(dy + dx * 0.42f)
+                    val diamondDist = dx + dy
+                    if (diamondDist <= 3.6f || starDist <= 2.3f) {
+                        val color = when {
+                            dx <= 1.6f && dy <= 1.6f -> 0xFFFFFFFF.toInt()
+                            diamondDist <= 3.0f -> 0xFFE0FFFF.toInt()
+                            starDist <= 1.6f -> 0xFFC084FC.toInt()
+                            else -> 0xFF7C3AED.toInt()
+                        }
+                        px(x, y, color)
+                    }
+                }
+            }
             item.id == "APPLE" || item.id == "GOLDEN_APPLE" -> {
                 px(7, 2, wood); px(8, 3, wood)
                 px(9, 2, 0xFF4CAF50.toInt())

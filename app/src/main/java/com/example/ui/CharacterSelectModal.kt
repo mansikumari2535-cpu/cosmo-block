@@ -70,10 +70,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.CUSTOM_CHARACTER_ID
 import com.example.data.CharacterCatalog
 import com.example.data.CharacterCategory
 import com.example.data.CharacterDef
 import com.example.data.CommanderProfile
+import com.example.data.CustomCharacterConfig
 import com.example.data.GameMode
 import com.example.engine.MobTextureAtlas
 import com.example.engine.pipeline.MobModelRenderer
@@ -88,6 +90,9 @@ import com.example.ui.theme.SpacePanel
 import com.example.ui.theme.SpaceVoid
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.OutlinedButton
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -98,8 +103,13 @@ fun CharacterSelectModal(
     profile: CommanderProfile,
     isCreativeOverride: Boolean = profile.gameMode == GameMode.CREATIVE.name,
     onSelectCharacter: (String) -> Unit,
+    onSaveCustomCharacter: (CustomCharacterConfig, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
+    val customCfg = remember(profile.customCharacterEncoded) { profile.customCharacterConfig() }
+    val hasSavedCustom = profile.customCharacterEncoded.isNotBlank()
+    var showCustomEditor by remember { mutableStateOf(false) }
+
     var inspectedId by remember(profile.selectedCharacterId) {
         mutableStateOf(profile.activeCharacter().id)
     }
@@ -130,11 +140,11 @@ fun CharacterSelectModal(
         }
     }
 
-    val inspected = remember(inspectedId) { CharacterCatalog.getById(inspectedId) }
+    val inspected = remember(inspectedId, customCfg) { CharacterCatalog.getById(inspectedId, customCfg) }
     val unlockedSet = remember(profile.unlockedCharacters) {
         profile.unlockedCharacters.toSet() + CharacterCatalog.STARTER_IDS
     }
-    val inspectedUnlocked = isCreativeOverride || inspected.starterUnlocked || inspected.id in unlockedSet
+    val inspectedUnlocked = isCreativeOverride || inspected.id == CUSTOM_CHARACTER_ID || inspected.starterUnlocked || inspected.id in unlockedSet
     val inspectedActive = profile.activeCharacter().id == inspected.id
     val inspectedProgress = remember(inspected, profile) { inspected.progressProvider(profile) }
 
@@ -166,14 +176,13 @@ fun CharacterSelectModal(
                     ) {
                         Column {
                             Text(
-                                text = "COSMO CHARACTERS (${CharacterCatalog.characters.size})",
+                                text = "COSMO CHARACTERS (${CharacterCatalog.characters.size} + CUSTOM)",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = CosmoCyan,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${unlockedSet.size} / ${CharacterCatalog.characters.size} Unlocked" +
-                                    if (isCreativeOverride) " • Creative All-Access" else "",
+                                text = "${unlockedSet.count { it != CUSTOM_CHARACTER_ID }} / ${CharacterCatalog.characters.size} Heroes Unlocked • Custom Creator Ready",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -265,6 +274,7 @@ fun CharacterSelectModal(
                                             animMode = animMode,
                                             yawRad = yawRad,
                                             mobAtlasArgb = mobAtlasArgb,
+                                            customConfig = if (inspected.id == CUSTOM_CHARACTER_ID) customCfg else null,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                         Text(
@@ -348,29 +358,48 @@ fun CharacterSelectModal(
                                         }
                                     }
 
-                                    Button(
-                                        onClick = {
-                                            onSelectCharacter(inspected.id)
-                                        },
-                                        enabled = inspectedUnlocked && !inspectedActive,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(46.dp)
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("select_character_button"),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (inspectedActive) EmeraldBio else CosmoCyan,
-                                            contentColor = SpaceVoid
-                                        )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text(
-                                            text = when {
-                                                inspectedActive -> "ACTIVE CHARACTER"
-                                                inspectedUnlocked -> "SELECT ${inspected.name.uppercase()}"
-                                                else -> "LOCKED"
-                                            },
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        if (inspected.id == CUSTOM_CHARACTER_ID) {
+                                            OutlinedButton(
+                                                onClick = { showCustomEditor = true },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("edit_custom_character_button")
+                                            ) {
+                                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = CosmoViolet)
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("EDIT", color = CosmoViolet, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { onSelectCharacter(inspected.id) },
+                                            enabled = inspectedUnlocked && !inspectedActive,
+                                            modifier = Modifier
+                                                .weight(1.4f)
+                                                .height(48.dp)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("select_character_button"),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (inspectedActive) EmeraldBio else CosmoCyan,
+                                                contentColor = SpaceVoid
+                                            )
+                                        ) {
+                                            Text(
+                                                text = when {
+                                                    inspectedActive -> "ACTIVE CHARACTER"
+                                                    inspectedUnlocked -> "SELECT ${inspected.name.uppercase()}"
+                                                    else -> "LOCKED"
+                                                },
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -403,6 +432,80 @@ fun CharacterSelectModal(
                                         unfocusedContainerColor = SpacePanel
                                     )
                                 )
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SpacePanel,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.5.dp, CosmoViolet.copy(alpha = 0.78f), RoundedCornerShape(12.dp))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { inspectedId = CUSTOM_CHARACTER_ID },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(customCfg.shirtColor))
+                                                    .border(2.dp, Color(customCfg.accentColor), RoundedCornerShape(8.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (hasSavedCustom) Icons.Default.Edit else Icons.Default.PersonAdd,
+                                                    contentDescription = "Custom Character",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Column {
+                                                Text(
+                                                    text = if (hasSavedCustom) "${customCfg.name} (Custom Hero)" else "Create Your Own Character",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = CosmoCyan,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (hasSavedCustom) {
+                                                        "Custom Hero • Tap to inspect, edit, or equip"
+                                                    } else {
+                                                        "Design skin, hair, eyes, clothes & 3D accessories"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = { showCustomEditor = true },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("create_custom_character_button"),
+                                            colors = ButtonDefaults.buttonColors(containerColor = CosmoViolet, contentColor = Color.White),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (hasSavedCustom) "EDIT" else "CREATE",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                    }
+                                }
 
                                 Row(
                                     modifier = Modifier
@@ -475,6 +578,18 @@ fun CharacterSelectModal(
                 }
             }
         }
+    }
+
+    if (showCustomEditor) {
+        CustomCharacterEditorDialog(
+            initialConfig = customCfg,
+            onSave = { updatedCfg, selectNow ->
+                onSaveCustomCharacter(updatedCfg, selectNow)
+                inspectedId = CUSTOM_CHARACTER_ID
+                showCustomEditor = false
+            },
+            onDismiss = { showCustomEditor = false }
+        )
     }
 }
 
@@ -605,12 +720,13 @@ private data class ProjectedFace(
 )
 
 @Composable
-private fun Character3DPreviewCanvas(
+internal fun Character3DPreviewCanvas(
     characterId: String,
     animTimeSec: Float,
     animMode: String,
     yawRad: Float,
     mobAtlasArgb: IntArray,
+    customConfig: CustomCharacterConfig? = null,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -618,7 +734,8 @@ private fun Character3DPreviewCanvas(
             characterId = characterId,
             animTimeSec = animTimeSec,
             animMode = animMode,
-            yawRad = yawRad
+            yawRad = yawRad,
+            customConfig = customConfig
         )
 
         val cx = size.width * 0.5f

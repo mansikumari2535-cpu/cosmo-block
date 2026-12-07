@@ -147,12 +147,17 @@ data class CommanderProfile(
     val musicVolume: Float = 0.8f,
     val sfxVolume: Float = 0.9f,
     val lookSensitivity: Float = 1.0f,
-    val touchControlsEnabled: Boolean = true
+    val touchControlsEnabled: Boolean = true,
+    val customCharacterEncoded: String = ""
 ) {
     fun hotbarSlot(index: Int): InventorySlot =
         slots.getOrElse(index.coerceIn(0, 8)) { InventorySlot() }
 
-    fun activeCharacter(): CharacterDef = CharacterCatalog.getById(selectedCharacterId)
+    fun customCharacterConfig(): CustomCharacterConfig =
+        CustomCharacterConfig.decode(customCharacterEncoded)
+
+    fun activeCharacter(): CharacterDef =
+        CharacterCatalog.getById(selectedCharacterId, customCharacterConfig())
 
     fun withEvaluatedCharacterUnlocks(): CommanderProfile {
         val nextUnlocked = CharacterCatalog.evaluateUnlockedCharacters(this)

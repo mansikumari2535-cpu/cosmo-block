@@ -94,15 +94,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.ArmorSlot
 import com.example.data.CommanderProfile
 import com.example.data.CraftingRecipe
-import com.example.data.EnderPokemonPokedex
 import com.example.data.GameCatalog
 import com.example.data.GameMode
 import com.example.data.InventorySlot
 import com.example.data.ItemCategory
-import com.example.data.PokemonSpecies
-import com.example.data.PokemonType
 import com.example.data.UpgradeTrack
 import com.example.data.themeAccent
+import com.example.engine.GameSimulation
+import com.example.engine.MobKind
 import com.example.ui.theme.CosmoCyan
 import com.example.ui.theme.CosmoViolet
 import com.example.ui.theme.CrimsonAlert
@@ -1676,7 +1675,10 @@ fun PlanetMapModal(
     SpaceModalShell(title = "INFINITE DIMENSIONS & WORLDS", accent = CosmoCyan, onDismiss = onDismiss) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(GameCatalog.planets, key = { it.id }) { planet ->
-                val unlocked = isCreative || planet.id in profile.unlockedPlanets
+                val sunBlockedEnd = planet.id == "end" &&
+                    !GameSimulation.isEndPortalPlanetAllowed(profile.activePlanetId) &&
+                    profile.activePlanetId != "end"
+                val unlocked = !sunBlockedEnd && (isCreative || planet.id in profile.unlockedPlanets)
                 val isCurrent = !launchedFromMenu && planet.id == profile.activePlanetId
                 val bossDefeated = planet.boss.id in profile.defeatedBosses
                 val suitWarn = !isCreative && currentSuitTier < planet.requiredSuitTier
@@ -1722,7 +1724,14 @@ fun PlanetMapModal(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (suitWarn) SolarAmber else TextSecondary
                                 )
-                                if (!unlocked && unlockKeyName != null) {
+                                if (sunBlockedEnd) {
+                                    Text(
+                                        "Sun Required — Activate an End Portal on The Sun",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SolarAmber,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                } else if (!unlocked && unlockKeyName != null) {
                                     Text(
                                         "Unlock: Craft $unlockKeyName",
                                         style = MaterialTheme.typography.labelSmall,
@@ -1733,9 +1742,13 @@ fun PlanetMapModal(
                         }
                         if (!unlocked) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Lock, contentDescription = "Locked", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Lock, contentDescription = "Locked", tint = if (sunBlockedEnd) SolarAmber else TextSecondary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("LOCKED", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                Text(
+                                    if (sunBlockedEnd) "SUN ONLY" else "LOCKED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (sunBlockedEnd) SolarAmber else TextSecondary
+                                )
                             }
                         } else {
                             Button(
@@ -2265,27 +2278,81 @@ fun UpgradeForgeModal(
     }
 }
 
+private data class CosmicBeastEntry(
+    val kind: MobKind,
+    val roleLabel: String,
+    val abilitySummary: String,
+    val dropsSummary: String
+)
+
+private val cosmicBeastEntries = listOf(
+    CosmicBeastEntry(
+        kind = MobKind.LUMIFOX,
+        roleLabel = "Agile Light Stalker",
+        abilitySummary = "Starlight Dash & Radiance Bolts • Fast leaping strikes",
+        dropsSummary = "Glowstone, Gold Ingot, Ender Pearl"
+    ),
+    CosmicBeastEntry(
+        kind = MobKind.VOIDLING,
+        roleLabel = "Shadow Phase Skirmisher",
+        abilitySummary = "Phase Blink & Void Bolt • Teleports beside targets",
+        dropsSummary = "Ender Pearl x2, Obsidian"
+    ),
+    CosmicBeastEntry(
+        kind = MobKind.MAGMOX,
+        roleLabel = "Molten Crust Bruiser",
+        abilitySummary = "Molten Eruption & Fireball • Heavy fire-ring slam",
+        dropsSummary = "Blaze Powder, Starheart Ore, Diamond"
+    ),
+    CosmicBeastEntry(
+        kind = MobKind.CRYSTHORN,
+        roleLabel = "Crystal Ram Vanguard",
+        abilitySummary = "Prism Shard Barrage & Charge • Twin crystal horn strikes",
+        dropsSummary = "Void Crystal x2, Diamond, Energy Core"
+    ),
+    CosmicBeastEntry(
+        kind = MobKind.FLORABEAST,
+        roleLabel = "Luminous Spore Guardian",
+        abilitySummary = "Spore Nova Volley • Bursts cosmic blossoms",
+        dropsSummary = "Luminous Flora x2, Golden Apple, Emerald"
+    ),
+    CosmicBeastEntry(
+        kind = MobKind.VOID_TITAN,
+        roleLabel = "FINAL BOSS",
+        abilitySummary = "Abyssal Cataclysm • Triple shadow salvo & gravity shockwaves",
+        dropsSummary = "Ender Trophy, Dragonic Blade, Starforged Helmet"
+    )
+)
+
 @Composable
-fun EnderPokedexModal(
-    onSummonPokemon: (Int) -> Unit,
-    onSummonFullTeam: () -> Unit,
+fun CosmicBeastsModal(
+    onSummonBeast: (MobKind) -> Unit,
+    onSummonVoidTitan: () -> Unit,
     onSummonVerityWarden: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedType by remember { mutableStateOf<PokemonType?>(null) }
-
-    val filteredPokemon: List<PokemonSpecies> = remember(searchQuery, selectedType) {
-        EnderPokemonPokedex.search(searchQuery, selectedType)
-    }
-
     SpaceModalShell(
-        title = "ENDER POKÉ-TEAM (${EnderPokemonPokedex.allPokemon.size} POKÉMON) & VERITY",
+        title = "THE END • COSMIC BEASTS (6)",
         accent = CosmoViolet,
         maxWidth = 820.dp,
         onDismiss = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = SpacePanel,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, SolarAmber.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+            ) {
+                Text(
+                    text = "Travel Rule: End Portals activate ONLY when placed or triggered on The Sun. Defeat Void Titan in The End to conquer the Cosmic Void!",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SolarAmber,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2294,15 +2361,15 @@ fun EnderPokedexModal(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = onSummonFullTeam,
+                    onClick = onSummonVoidTitan,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("summon_ender_team_boss"),
+                        .testTag("summon_void_titan_boss"),
                     colors = ButtonDefaults.buttonColors(containerColor = CosmoViolet, contentColor = Color.White)
                 ) {
                     Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("SUMMON ENDER POKÉMON TEAM BOSS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("SUMMON VOID TITAN (FINAL BOSS)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Button(
@@ -2318,79 +2385,28 @@ fun EnderPokedexModal(
                 }
             }
 
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Pokémon", tint = CosmoCyan) },
-                placeholder = { Text("Search all 1,025 Pokémon by name or #Dex (e.g. Pikachu, 384, Pecharunt)", fontSize = 12.sp, color = TextSecondary) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pokedex_search_input"),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedBorderColor = CosmoViolet,
-                    unfocusedBorderColor = SpaceBorder,
-                    focusedContainerColor = SpacePanel,
-                    unfocusedContainerColor = SpacePanel
-                )
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = selectedType == null,
-                    onClick = { selectedType = null },
-                    label = { Text("All Types (${EnderPokemonPokedex.allPokemon.size})", style = MaterialTheme.typography.labelSmall) }
-                )
-                PokemonType.entries.forEach { pType ->
-                    FilterChip(
-                        selected = selectedType == pType,
-                        onClick = { selectedType = if (selectedType == pType) null else pType },
-                        label = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(pType.primaryColor))
-                                )
-                                Text(pType.displayName, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    )
-                }
-            }
-
-            Text(
-                text = "Showing ${filteredPokemon.size} of ${EnderPokemonPokedex.allPokemon.size} National Pokédex Ender Champions",
-                style = MaterialTheme.typography.labelSmall,
-                color = CosmoCyan
-            )
-
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 330.dp)
-                    .testTag("pokedex_pokemon_list"),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .heightIn(min = 180.dp, max = 360.dp)
+                    .testTag("cosmic_beasts_list"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(filteredPokemon, key = { it.dexNumber }) { sp ->
+                items(cosmicBeastEntries, key = { it.kind.name }) { beast ->
+                    val isBoss = beast.kind == MobKind.VOID_TITAN
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = SpacePanel,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, Color(sp.primaryColor).copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .border(
+                                width = if (isBoss) 1.5.dp else 1.dp,
+                                color = Color(beast.kind.defaultAccentColor).copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(10.dp)
+                            )
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -2401,45 +2417,46 @@ fun EnderPokedexModal(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(sp.primaryColor))
-                                        .border(2.dp, Color(sp.accentColor), CircleShape),
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(beast.kind.defaultPrimaryColor))
+                                        .border(2.dp, Color(beast.kind.defaultAccentColor), RoundedCornerShape(8.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = sp.primaryType.code,
-                                        color = SpaceVoid,
-                                        fontSize = 10.sp,
+                                        text = beast.kind.displayName.take(2).uppercase(),
+                                        color = Color(beast.kind.defaultAccentColor),
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
                                 Column {
                                     Text(
-                                        text = "${sp.formattedDex} ${sp.enderTitle}",
+                                        text = "${beast.kind.displayName} • ${beast.roleLabel}",
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = if (isBoss) CosmoViolet else TextPrimary,
+                                        fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${sp.typeBadge} • ${sp.signatureMove}",
+                                        text = "${beast.kind.defaultHp} HP • ${beast.abilitySummary}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(sp.accentColor),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = Color(beast.kind.defaultAccentColor)
+                                    )
+                                    Text(
+                                        text = "Drops: ${beast.dropsSummary}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
                                     )
                                 }
                             }
                             Spacer(Modifier.width(8.dp))
                             Button(
-                                onClick = { onSummonPokemon(sp.dexNumber) },
+                                onClick = { onSummonBeast(beast.kind) },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("summon_pokemon_${sp.dexNumber}"),
+                                    .testTag("summon_beast_${beast.kind.name.lowercase()}"),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(sp.primaryColor),
+                                    containerColor = Color(beast.kind.defaultAccentColor),
                                     contentColor = SpaceVoid
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)

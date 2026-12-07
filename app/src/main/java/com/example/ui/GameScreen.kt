@@ -127,7 +127,7 @@ private enum class ActiveModal {
     FURNACE,
     UPGRADE_FORGE,
     PLANETS,
-    ENDER_POKEDEX,
+    COSMIC_BEASTS,
     CHEST,
     MISSIONS,
     CHARACTERS,
@@ -521,10 +521,10 @@ fun GameScreen(viewModel: CosmoViewModel) {
                     )
                     HudIconButton(
                         icon = Icons.Default.Pets,
-                        contentDesc = "Ender Poké-Team (All 1,025)",
+                        contentDesc = "Cosmic Beasts (The End)",
                         tint = CosmoViolet,
-                        testTag = "hud_pokedex_button",
-                        onClick = { activeModal = ActiveModal.ENDER_POKEDEX }
+                        testTag = "hud_beasts_button",
+                        onClick = { activeModal = ActiveModal.COSMIC_BEASTS }
                     )
                     HudIconButton(
                         icon = Icons.Default.GraphicEq,
@@ -1148,13 +1148,13 @@ fun GameScreen(viewModel: CosmoViewModel) {
             },
             onDismiss = { activeModal = ActiveModal.NONE }
         )
-        ActiveModal.ENDER_POKEDEX -> EnderPokedexModal(
-            onSummonPokemon = { dex ->
-                viewModel.summonEnderPokemon(dex)
+        ActiveModal.COSMIC_BEASTS -> CosmicBeastsModal(
+            onSummonBeast = { kind ->
+                viewModel.summonCosmicBeast(kind)
                 activeModal = ActiveModal.NONE
             },
-            onSummonFullTeam = {
-                viewModel.summonBoss()
+            onSummonVoidTitan = {
+                viewModel.summonCosmicBeast(com.example.engine.MobKind.VOID_TITAN)
                 activeModal = ActiveModal.NONE
             },
             onSummonVerityWarden = {
@@ -1179,6 +1179,10 @@ fun GameScreen(viewModel: CosmoViewModel) {
             onSelectCharacter = { id ->
                 viewModel.selectCharacter(id)
                 activeModal = ActiveModal.NONE
+            },
+            onSaveCustomCharacter = { cfg, selectNow ->
+                viewModel.saveCustomCharacter(cfg, selectNow)
+                if (selectNow) activeModal = ActiveModal.NONE
             },
             onDismiss = { activeModal = ActiveModal.NONE }
         )

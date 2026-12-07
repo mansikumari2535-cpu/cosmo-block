@@ -29,7 +29,7 @@ export declare namespace CosmoWebBridge {
         }
         abstract class constructor {
             getCatalogJson(): string;
-            searchPokemonJson(query: string, limit: number): string;
+            getCustomCharacterPresetsJson(): string;
             getBlockAtlasWidth(): number;
             getBlockAtlasHeight(): number;
             getBlockAtlasRgba(): Int8Array;
@@ -41,14 +41,14 @@ export declare namespace CosmoWebBridge {
             getItemIconRgba(itemId: string): Int8Array;
             encodeSlotsString(slotsArrayJson: Array<string>): string;
             getCharactersCatalogJson(): string;
-            getCharacterPreviewParts(characterId: string, animTimeSec: number, animMode: string, yawRad: number): Float32Array;
+            getCharacterPreviewParts(characterId: string, animTimeSec: number, animMode: string, yawRad: number, customEncoded?: string): Float32Array;
             private constructor();
         }
     }
 }
 export declare class WebGameSession {
     constructor(initialUsername?: string, audioCallback?: (p0: string, p1: number, p2: boolean) => void, uiEventCallback?: (p0: string, p1: string) => void);
-    loadState(commanderName: string, gameMode: string, activePlanetId: string, equippedSuitId: string, equippedToolId: string, xp: number, level: number, health: number, maxHealth: number, hunger: number, helmetId: string, chestplateId: string, leggingsId: string, bootsId: string, unlockedPlanetsCsv: string, defeatedBossesCsv: string, completedMissionsCsv: string, unlockedAchievementsCsv: string, slotsEncoded: string, chestEncoded: string, furnaceInEncoded: string, furnaceFuelEncoded: string, furnaceOutEncoded: string, musicEnabled: boolean, sfxEnabled: boolean, thirdPersonCamera: boolean, pickaxeUpgrade: number, weaponUpgrade: number, armorUpgrade: number, suitUpgrade: number, furnaceUpgrade: number, planetSeed: number, deltaKeys: Array<string>, deltaValues: Array<number>, selectedCharacterId?: string, unlockedCharactersCsv?: string, graphicsQuality?: string, musicVolume?: number, sfxVolume?: number, lookSensitivity?: number, touchControlsEnabled?: boolean): void;
+    loadState(commanderName: string, gameMode: string, activePlanetId: string, equippedSuitId: string, equippedToolId: string, xp: number, level: number, health: number, maxHealth: number, hunger: number, helmetId: string, chestplateId: string, leggingsId: string, bootsId: string, unlockedPlanetsCsv: string, defeatedBossesCsv: string, completedMissionsCsv: string, unlockedAchievementsCsv: string, slotsEncoded: string, chestEncoded: string, furnaceInEncoded: string, furnaceFuelEncoded: string, furnaceOutEncoded: string, musicEnabled: boolean, sfxEnabled: boolean, thirdPersonCamera: boolean, pickaxeUpgrade: number, weaponUpgrade: number, armorUpgrade: number, suitUpgrade: number, furnaceUpgrade: number, planetSeed: number, deltaKeys: Array<string>, deltaValues: Array<number>, selectedCharacterId?: string, unlockedCharactersCsv?: string, graphicsQuality?: string, musicVolume?: number, sfxVolume?: number, lookSensitivity?: number, touchControlsEnabled?: boolean, customCharacterEncoded?: string): void;
     switchWorldWithDeltas(planetId: string, planetSeed: number, deltaKeys: Array<string>, deltaValues: Array<number>): void;
     stepAndRenderData(dt: number, width: number, height: number): string;
     getViewportChunksToUpload(maxChunksPerFrame: number): Array<WebChunkMeshData>;
@@ -71,6 +71,7 @@ export declare class WebGameSession {
     reloadWeapon(): boolean;
     triggerCharacterAbility(): boolean;
     selectCharacter(characterId: string): boolean;
+    saveCustomCharacter(encoded: string, selectNow: boolean): void;
     updateSettings(graphicsQuality: string, musicVolume: number, sfxVolume: number, lookSensitivity: number, touchControlsEnabled: boolean, thirdPersonCamera: boolean): void;
     resetNewGame(modeName: string): void;
     useSpecialHeldItem(): void;
@@ -119,7 +120,7 @@ export declare class WebGameSession {
     setActivePlanet(planetId: string): void;
     summonBoss(): void;
     summonVerityWarden(): void;
-    summonEnderPokemon(dexNumber: number): void;
+    summonCosmicBeast(kindName: string): void;
     isProfileDirty(): boolean;
     isWorldDirty(): boolean;
     clearDirtyFlags(): void;
